@@ -6,28 +6,16 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -38,12 +26,8 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.alekseevich47.notes.player.PlaybackSnapshot
 import com.alekseevich47.notes.player.PlayerUi
-import com.alekseevich47.notes.ui.components.liquidGlass
-import com.alekseevich47.notes.ui.theme.NotesFont
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -57,7 +41,7 @@ internal fun stickyShouldDismiss(dx: Float, widthPx: Float): Boolean {
     return abs(dx) > widthPx * 0.30f
 }
 
-/** A drag that begins on the duration slider seeks. Every other drag can dismiss. */
+/** A drag that begins on the waveform seeks. Every other drag can dismiss. */
 internal fun stickyDragMovesPlayer(downOnSlider: Boolean): Boolean = !downOnSlider
 
 private fun sliderRect(player: LayoutCoordinates?, slider: LayoutCoordinates?): Rect {
@@ -74,8 +58,11 @@ private fun sliderRect(player: LayoutCoordinates?, slider: LayoutCoordinates?): 
 @Composable
 fun StickyPlayer(
     state: PlayerUi,
+    amplitudes: List<Int>,
     onToggle: () -> Unit,
     onSeek: (Float) -> Unit,
+    onShare: () -> Unit,
+    onVolume: (Float) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -84,14 +71,10 @@ fun StickyPlayer(
     var dragX by remember { mutableFloatStateOf(0f) }
     var settling by remember { mutableStateOf(false) }
     var width by remember { mutableFloatStateOf(1f) }
-    var draggingSeek by remember { mutableStateOf(false) }
-    var seek by remember { mutableFloatStateOf(0f) }
     var playerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var sliderCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val sliderBounds = rememberUpdatedState(sliderRect(playerCoords, sliderCoords))
-    val fraction = PlaybackSnapshot.fraction(state.positionMs, state.durationMs)
     val translation = if (settling) settle.value else dragX
-    val shape = RoundedCornerShape(18.dp)
     val bounce = spring<Float>(
         dampingRatio = Spring.DampingRatioLowBouncy,
         stiffness = Spring.StiffnessMediumLow,
@@ -123,90 +106,57 @@ fun StickyPlayer(
             }
         }
     }
-    Column(
-        modifier
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
-            .graphicsLayer { translationX = translation }
-            .liquidGlass(shape)
-            .onGloballyPositioned { playerCoords = it }
-            .pointerInput(settling) {
-                if (settling) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (!stickyDragMovesPlayer(sliderBounds.value.contains(down.position))) {
-                        return@awaitEachGesture
-                    }
-                    val slop = viewConfiguration.touchSlop
-                    var tracking = false
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                if (tracking) finishDrag()
-                                break
-                            }
-                            if (!tracking) {
-                                val totalX = change.position.x - down.position.x
-                                val totalY = change.position.y - down.position.y
-                                if (abs(totalX) <= slop && abs(totalY) <= slop) continue
-                                if (abs(totalY) > abs(totalX)) break
-                                tracking = true
-                                change.consume()
-                                dragX += totalX
-                                continue
-                            }
-                            val dx = change.positionChange().x
-                            change.consume()
-                            dragX += dx
+    key(state.noteId) {
+        NotePlayerBar(
+            state = state,
+            amplitudes = amplitudes,
+            onToggle = onToggle,
+            onSeek = onSeek,
+            onShare = onShare,
+            onVolume = onVolume,
+            waveformModifier = Modifier.onGloballyPositioned { sliderCoords = it },
+            modifier = modifier
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+                .graphicsLayer { translationX = translation }
+                .onGloballyPositioned { playerCoords = it }
+                .pointerInput(settling) {
+                    if (settling) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (!stickyDragMovesPlayer(sliderBounds.value.contains(down.position))) {
+                            return@awaitEachGesture
                         }
-                    } catch (cancelled: CancellationException) {
-                        if (tracking) bounceBack()
-                        throw cancelled
+                        val slop = viewConfiguration.touchSlop
+                        var tracking = false
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    if (tracking) finishDrag()
+                                    break
+                                }
+                                if (!tracking) {
+                                    val totalX = change.position.x - down.position.x
+                                    val totalY = change.position.y - down.position.y
+                                    if (abs(totalX) <= slop && abs(totalY) <= slop) continue
+                                    if (abs(totalY) > abs(totalX)) break
+                                    tracking = true
+                                    change.consume()
+                                    dragX += totalX
+                                    continue
+                                }
+                                val dx = change.positionChange().x
+                                change.consume()
+                                dragX += dx
+                            }
+                        } catch (cancelled: CancellationException) {
+                            if (tracking) bounceBack()
+                            throw cancelled
+                        }
                     }
-                }
-            }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-    ) {
-        Text(
-            state.title.ifBlank { "Заметка" },
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp),
-            fontFamily = NotesFont,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+                },
         )
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            IconButton(onClick = onToggle) {
-                Icon(
-                    if (state.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                    contentDescription = if (state.playing) "Пауза" else "Слушать",
-                )
-            }
-            Slider(
-                value = if (draggingSeek) seek else fraction,
-                onValueChange = {
-                    draggingSeek = true
-                    seek = it
-                },
-                onValueChangeFinished = {
-                    onSeek(seek)
-                    draggingSeek = false
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .onGloballyPositioned { sliderCoords = it },
-            )
-            Text(
-                PlaybackSnapshot.clock(state.positionMs) + " / " + PlaybackSnapshot.clock(state.durationMs),
-                modifier = Modifier.padding(start = 8.dp, end = 8.dp),
-                fontFamily = NotesFont,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
     }
 }

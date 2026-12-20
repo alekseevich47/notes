@@ -25,7 +25,6 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -95,8 +94,7 @@ fun DateRangeModal(
             modifier = Modifier
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .fillMaxSize()
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .liquidGlass(RoundedCornerShape(28.dp))
                 .padding(14.dp),
         ) {
             Column(
@@ -118,12 +116,18 @@ fun DateRangeModal(
                         style = MaterialTheme.typography.titleLarge,
                         fontFamily = NotesFont,
                     )
-                    IconButton(onClick = { month = month.minusMonths(1) }) {
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Назад")
-                    }
-                    IconButton(onClick = { month = month.plusMonths(1) }) {
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Вперёд")
-                    }
+                    AppGlassIconButton(
+                        icon = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                        label = "Назад",
+                        onClick = { month = month.minusMonths(1) },
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                    AppGlassIconButton(
+                        icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        label = "Вперёд",
+                        onClick = { month = month.plusMonths(1) },
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
                 Text(
                     hint(start, end),
@@ -176,6 +180,25 @@ fun DateRangeModal(
                 }
             }
             Spacer(Modifier.height(10.dp))
+            if (start != null) {
+                val lastDay = month.lengthOfMonth().toFloat()
+                val rangeStart = (start?.takeIf { YearMonth.from(it) == month }?.dayOfMonth ?: 1).toFloat()
+                val rangeEnd = (end?.takeIf { YearMonth.from(it) == month }?.dayOfMonth
+                    ?: start?.takeIf { YearMonth.from(it) == month }?.dayOfMonth
+                    ?: 1).toFloat()
+                AppGlassRangeSlider(
+                    value = rangeStart.coerceAtMost(rangeEnd)..rangeEnd.coerceAtLeast(rangeStart),
+                    onValueChange = { picked ->
+                        val fromDay = picked.start.toInt().coerceIn(1, month.lengthOfMonth())
+                        val toDay = picked.endInclusive.toInt().coerceIn(1, month.lengthOfMonth())
+                        start = month.atDay(fromDay)
+                        end = month.atDay(toDay)
+                        focus = end ?: start ?: focus
+                    },
+                    valueRange = 1f..lastDay,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                )
+            }
             Column(
                 Modifier
                     .weight(1f)
@@ -191,13 +214,15 @@ fun DateRangeModal(
                         fontFamily = NotesFont,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    IconButton(onClick = {
-                        val now = LocalTime.now()
-                        draftError = null
-                        draft = ReminderDraft(id = null, text = "", hour = now.hour, minute = 0)
-                    }) {
-                        Icon(Icons.Outlined.Add, contentDescription = "Добавить напоминание", tint = NotesPurple)
-                    }
+                    AppGlassIconButton(
+                        icon = Icons.Outlined.Add,
+                        label = "Добавить напоминание",
+                        onClick = {
+                            val now = LocalTime.now()
+                            draftError = null
+                            draft = ReminderDraft(id = null, text = "", hour = now.hour, minute = 0)
+                        },
+                    )
                 }
                 Column(
                     Modifier
@@ -236,49 +261,40 @@ fun DateRangeModal(
                                     )
                                 }
                             }
-                            IconButton(onClick = {
-                                draftError = null
-                                draft = ReminderDraft(
-                                    id = item.id,
-                                    text = item.text,
-                                    hour = whenDay.hour,
-                                    minute = whenDay.minute,
-                                )
-                            }) {
-                                Icon(Icons.Outlined.Edit, contentDescription = "Изменить")
-                            }
-                            IconButton(onClick = { onDelete(item.id) }) {
-                                Icon(Icons.Outlined.Delete, contentDescription = "Удалить", tint = MaterialTheme.colorScheme.error)
-                            }
+                            AppGlassIconButton(
+                                icon = Icons.Outlined.Edit,
+                                label = "Изменить",
+                                onClick = {
+                                    draftError = null
+                                    draft = ReminderDraft(
+                                        id = item.id,
+                                        text = item.text,
+                                        hour = whenDay.hour,
+                                        minute = whenDay.minute,
+                                    )
+                                },
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                            AppGlassIconButton(
+                                icon = Icons.Outlined.Delete,
+                                label = "Удалить",
+                                onClick = { onDelete(item.id) },
+                                tint = MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                 }
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Сбросить",
-                    modifier = Modifier.clickable {
-                        onClear()
-                        onDismiss()
-                    }.padding(8.dp),
-                    fontFamily = NotesFont,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "Показать",
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (start == null) MaterialTheme.colorScheme.surfaceVariant else NotesPurple)
-                        .clickable(enabled = start != null) {
-                            val from = start ?: return@clickable
-                            onConfirm(DayRange(from, end ?: from))
-                        }
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                    color = if (start == null) MaterialTheme.colorScheme.onSurfaceVariant else Color.White,
-                    fontFamily = NotesFont,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                AppGlassAction("Сбросить", {
+                    onClear()
+                    onDismiss()
+                }, emphasized = false)
+                AppGlassAction("Показать", {
+                    val from = start ?: return@AppGlassAction
+                    onConfirm(DayRange(from, end ?: from))
+                }, enabled = start != null)
             }
         }
     }
@@ -324,8 +340,7 @@ private fun ReminderDraftDialog(
             Modifier
                 .padding(horizontal = 24.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .liquidGlass(RoundedCornerShape(28.dp))
                 .padding(20.dp),
         ) {
             Text(
@@ -341,33 +356,27 @@ private fun ReminderDraftDialog(
                 label = { Text("Текст", fontFamily = NotesFont) },
             )
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Stepper("Час", draft.hour, 0..23) { onChange(draft.copy(hour = it)) }
-                Stepper("Мин", draft.minute, 0..59) { onChange(draft.copy(minute = it)) }
-            }
+            Text("Час", fontFamily = NotesFont, style = MaterialTheme.typography.labelMedium)
+            AppGlassRuler(
+                value = draft.hour,
+                onValueChange = { onChange(draft.copy(hour = it)) },
+                valueRange = 0..23,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("Мин", fontFamily = NotesFont, style = MaterialTheme.typography.labelMedium)
+            AppGlassStepper(
+                value = draft.minute,
+                onValueChange = { onChange(draft.copy(minute = it)) },
+                valueRange = 0..59,
+            )
             if (error != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(error, color = MaterialTheme.colorScheme.error, fontFamily = NotesFont)
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(
-                    "Отмена",
-                    modifier = Modifier.clickable(onClick = onDismiss).padding(8.dp),
-                    fontFamily = NotesFont,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "Сохранить",
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(NotesPurple)
-                        .clickable(onClick = onSave)
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                    color = Color.White,
-                    fontFamily = NotesFont,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                AppGlassAction("Отмена", onDismiss, emphasized = false)
+                AppGlassAction("Сохранить", onSave)
             }
         }
     }

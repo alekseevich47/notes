@@ -10,9 +10,7 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alekseevich47.notes.player.PlaybackSnapshot
 import com.alekseevich47.notes.player.PlayerUi
+import com.alekseevich47.notes.ui.components.AppGlassIconButton
+import com.alekseevich47.notes.ui.components.AppGlassSlider
 import com.alekseevich47.notes.ui.theme.NotesFont
 
 @Composable
@@ -45,12 +45,12 @@ fun MiniPlayer(
         val fraction = PlaybackSnapshot.fraction(state.positionMs, state.durationMs)
         Column(modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                IconButton(onClick = onToggle) {
-                    Icon(
-                        if (state.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                        contentDescription = if (state.playing) "Пауза" else "Слушать",
-                    )
-                }
+                AppGlassIconButton(
+                    icon = if (state.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                    label = if (state.playing) "Пауза" else "Слушать",
+                    onClick = onToggle,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
                 Text(
                     PlaybackSnapshot.clock(state.positionMs) + "  /  " + PlaybackSnapshot.clock(state.durationMs),
                     fontFamily = NotesFont,
@@ -58,20 +58,22 @@ fun MiniPlayer(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onShare) {
-                    Icon(Icons.Outlined.Share, contentDescription = "Поделиться")
-                }
+                AppGlassIconButton(
+                    icon = Icons.Outlined.Share,
+                    label = "Поделиться",
+                    onClick = onShare,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
             }
-            Slider(
+            AppGlassSlider(
                 value = if (dragging) drag else fraction,
                 onValueChange = {
                     dragging = true
                     drag = it
+                    onSeek(it)
                 },
-                onValueChangeFinished = {
-                    onSeek(drag)
-                    dragging = false
-                },
+                valueRange = 0f..1f,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

@@ -106,6 +106,8 @@ class NotePlayer @Inject constructor(
         notifyListeners()
     }
 
+    fun loadedPath(): String? = audioPath
+
     fun setVolume(value: Float) = onMain {
         volume = value.coerceIn(0f, 1f)
         exo?.volume = volume

@@ -2,6 +2,7 @@ package com.alekseevich47.notes.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,16 +20,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,14 +59,23 @@ import com.alekseevich47.notes.data.download.ModelCardState
 import com.alekseevich47.notes.data.download.ModelKind
 import com.alekseevich47.notes.data.secure.NotesPrefs
 import com.alekseevich47.notes.domain.ThemeMode
+import com.alekseevich47.notes.domain.WallpaperId
 import com.alekseevich47.notes.stt.RecognitionTuning
 import com.alekseevich47.notes.stt.sanitized
 import com.alekseevich47.notes.log.AppLog
+import com.alekseevich47.notes.ui.components.AppGlassAction
+import com.alekseevich47.notes.ui.components.AppGlassProgress
+import com.alekseevich47.notes.ui.components.AppGlassSegmented
+import com.alekseevich47.notes.ui.components.AppGlassSelector
+import com.alekseevich47.notes.ui.components.AppGlassSlider
+import com.alekseevich47.notes.ui.components.AppGlassToggle
+import com.alekseevich47.notes.ui.components.LiquidGlassPlate
 import com.alekseevich47.notes.ui.components.ModelActivityBadge
 import com.alekseevich47.notes.ui.components.PinDialog
 import com.alekseevich47.notes.ui.legal.TermsDialog
 import com.alekseevich47.notes.ui.theme.NotesFont
 import com.alekseevich47.notes.ui.theme.NotesPurple
+import com.alekseevich47.notes.ui.theme.WallpaperCatalog
 
 @Composable
 fun SettingsScreen(
@@ -77,6 +84,8 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val theme by viewModel.theme.collectAsStateWithLifecycle()
+    val lightWallpaper by viewModel.lightWallpaper.collectAsStateWithLifecycle()
+    val darkWallpaper by viewModel.darkWallpaper.collectAsStateWithLifecycle()
     val pin by viewModel.pinHash.collectAsStateWithLifecycle()
     val models by viewModel.models.collectAsStateWithLifecycle()
     val modelEnabled by viewModel.modelEnabled.collectAsStateWithLifecycle()
@@ -97,6 +106,21 @@ fun SettingsScreen(
     var devUnlocked by remember { mutableStateOf(false) }
     var askDevPin by remember { mutableStateOf(false) }
     var devPinError by remember { mutableStateOf<String?>(null) }
+    var showAppearance by rememberSaveable { mutableStateOf(false) }
+    val wallpaperId = if (theme == ThemeMode.DARK) darkWallpaper else lightWallpaper
+
+    if (showAppearance) {
+        BackHandler { showAppearance = false }
+        AppearanceScreen(
+            theme = theme,
+            wallpaperId = wallpaperId,
+            onTheme = viewModel::setTheme,
+            onWallpaper = viewModel::setWallpaper,
+            onBack = { showAppearance = false },
+            modifier = modifier,
+        )
+        return
+    }
 
     Column(modifier.fillMaxSize()) {
         Row(
@@ -120,14 +144,39 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(top = 18.dp, bottom = 130.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(16.dp),
+                .clip(RoundedCornerShape(28.dp)),
         ) {
-        SectionLabel("Тема")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeChip("Светлая", theme == ThemeMode.LIGHT) { viewModel.setTheme(ThemeMode.LIGHT) }
-            ThemeChip("Тёмная", theme == ThemeMode.DARK) { viewModel.setTheme(ThemeMode.DARK) }
+        LiquidGlassPlate(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+        ) {
+        Column(Modifier.padding(16.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { showAppearance = true }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Тема",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = NotesFont,
+                )
+                Text(
+                    themeCaption(theme, wallpaperId),
+                    fontFamily = NotesFont,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Spacer(Modifier.height(22.dp))
         Row(
@@ -148,11 +197,10 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.titleMedium,
                 fontFamily = NotesFont,
             )
-            Switch(
+            AppGlassToggle(
                 checked = warmup && warmupAvailable,
                 onCheckedChange = viewModel::setWarmupOnBoot,
                 enabled = warmupAvailable,
-                colors = SwitchDefaults.colors(checkedTrackColor = NotesPurple),
             )
         }
         Text(
@@ -177,14 +225,14 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodyMedium,
         )
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StackChip("GigaAM v3", stack != NotesPrefs.STACK_V4) {
-                viewModel.setStack(NotesPrefs.STACK_V3)
-            }
-            StackChip("GigaAM v4", stack == NotesPrefs.STACK_V4, badge = "NEW") {
-                viewModel.setStack(NotesPrefs.STACK_V4)
-            }
-        }
+        AppGlassSegmented(
+            labels = listOf("GigaAM v3", "GigaAM v4"),
+            selectedIndex = if (stack == NotesPrefs.STACK_V4) 1 else 0,
+            onSelected = { index ->
+                viewModel.setStack(if (index == 1) NotesPrefs.STACK_V4 else NotesPrefs.STACK_V3)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
         Text(
             if (stack == NotesPrefs.STACK_V4) {
                 "Живой текст — T-one, итоговая запись — GigaAM v4."
@@ -328,6 +376,8 @@ fun SettingsScreen(
         ActionText("Правила использования") { showTerms = true }
         if (showTerms) {
             TermsDialog(onClose = { showTerms = false })
+        }
+        }
         }
         }
     }
@@ -601,23 +651,25 @@ private fun DeveloperSection(
         "Нейросеть чистит шум перед GigaAM. Модель обучена на шумных записях, поэтому очистка иногда добавляет свои искажения.\nВыкл оставляет звук как есть.\nАвто чистит только тихую запись.\nGTCRN и DPDFNet чистят каждый кусок. DPDFNet тяжелее.",
         Modifier.padding(top = 8.dp, bottom = 8.dp),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ThemeChip("Выкл", tuning.denoise == RecognitionTuning.DENOISE_OFF) {
-            onChange(tuning.copy(denoise = RecognitionTuning.DENOISE_OFF))
-        }
-        ThemeChip("Авто", tuning.denoise == RecognitionTuning.DENOISE_AUTO) {
-            onChange(tuning.copy(denoise = RecognitionTuning.DENOISE_AUTO))
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ThemeChip("GTCRN", tuning.denoise == RecognitionTuning.DENOISE_GTCRN) {
-            onChange(tuning.copy(denoise = RecognitionTuning.DENOISE_GTCRN))
-        }
-        ThemeChip("DPDFNet", tuning.denoise == RecognitionTuning.DENOISE_DPDF) {
-            onChange(tuning.copy(denoise = RecognitionTuning.DENOISE_DPDF))
-        }
-    }
+    AppGlassSelector(
+        labels = listOf("Выкл", "Авто", "GTCRN", "DPDFNet"),
+        selectedIndex = when (tuning.denoise) {
+            RecognitionTuning.DENOISE_AUTO -> 1
+            RecognitionTuning.DENOISE_GTCRN -> 2
+            RecognitionTuning.DENOISE_DPDF -> 3
+            else -> 0
+        },
+        onSelected = { index ->
+            val mode = when (index) {
+                1 -> RecognitionTuning.DENOISE_AUTO
+                2 -> RecognitionTuning.DENOISE_GTCRN
+                3 -> RecognitionTuning.DENOISE_DPDF
+                else -> RecognitionTuning.DENOISE_OFF
+            }
+            onChange(tuning.copy(denoise = mode))
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
     HintText(
         "Подсказки, по одной в строке",
         "Слова и фразы, которые финальное распознавание чаще выбирает вместо похожих. Каждая строка — отдельная подсказка.\nЧем больше слов в списке и чем выше их вес, тем чаще модель подставляет именно их.\nПустой список ни на что не влияет.",
@@ -646,11 +698,14 @@ private fun DevSlider(
         hint,
         Modifier.padding(top = 8.dp),
     )
-    Slider(
+    AppGlassSlider(
         value = local.coerceIn(range),
-        onValueChange = { local = it },
-        onValueChangeFinished = { onChange(local) },
+        onValueChange = {
+            local = it
+            onChange(it)
+        },
         valueRange = range,
+        modifier = Modifier.fillMaxWidth(),
     )
 }
 
@@ -663,10 +718,9 @@ private fun DevSwitch(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         HintText(label, hint, Modifier.weight(1f))
-        Switch(
+        AppGlassToggle(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = NotesPurple),
         )
     }
 }
@@ -704,6 +758,12 @@ private fun HintText(text: String, hint: String, modifier: Modifier = Modifier) 
             }
         }
     }
+}
+
+private fun themeCaption(theme: ThemeMode, wallpaperId: WallpaperId): String {
+    val scheme = if (theme == ThemeMode.DARK) "Тёмная" else "Светлая"
+    val background = WallpaperCatalog.spec(wallpaperId).label
+    return "$scheme · $background"
 }
 
 @Composable
@@ -754,8 +814,8 @@ private fun ModelCard(
         Text(card.kind.detail, fontFamily = NotesFont, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         if (card.status == DownloadStatus.DOWNLOADING || card.status == DownloadStatus.PAUSED) {
             Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { card.progress.coerceIn(0f, 1f) },
+            AppGlassProgress(
+                progress = card.progress.coerceIn(0f, 1f),
                 modifier = Modifier.fillMaxWidth(),
             )
             Text("${(card.progress * 100).toInt()}%", fontFamily = NotesFont, modifier = Modifier.padding(top = 4.dp))
@@ -789,27 +849,12 @@ private fun ModelCard(
 
 @Composable
 private fun ActionText(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        modifier = Modifier.clickable(onClick = onClick).padding(vertical = 6.dp),
-        color = NotesPurple,
-        fontFamily = NotesFont,
-        fontWeight = FontWeight.SemiBold,
-    )
+    AppGlassAction(label, onClick, modifier = Modifier.padding(vertical = 4.dp))
 }
 
 @Composable
 private fun RowScope.RowAction(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        modifier = Modifier
-            .alignByBaseline()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        color = NotesPurple,
-        fontFamily = NotesFont,
-        fontWeight = FontWeight.SemiBold,
-    )
+    AppGlassAction(label, onClick)
 }
 
 @Composable

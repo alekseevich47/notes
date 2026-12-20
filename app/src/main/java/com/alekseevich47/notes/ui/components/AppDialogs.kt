@@ -55,8 +55,7 @@ fun AppDialog(
             modifier = Modifier
                 .padding(horizontal = 28.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .liquidGlass(RoundedCornerShape(28.dp))
                 .padding(22.dp),
         ) {
             Text(title, style = MaterialTheme.typography.titleLarge, fontFamily = NotesFont)
@@ -67,26 +66,9 @@ fun AppDialog(
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 if (dismiss != null) {
-                    Text(
-                        dismiss,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        fontFamily = NotesFont,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    AppGlassAction(dismiss, onDismiss, emphasized = false)
                 }
-                Text(
-                    confirm,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onConfirm)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    fontFamily = NotesFont,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (destructive) MaterialTheme.colorScheme.error else NotesPurple,
-                )
+                AppGlassAction(confirm, onConfirm, destructive = destructive)
             }
         }
     }
@@ -121,8 +103,7 @@ fun PinDialog(
             modifier = Modifier
                 .padding(horizontal = 24.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .liquidGlass(RoundedCornerShape(28.dp))
                 .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -150,13 +131,12 @@ fun PinDialog(
             keys.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { key ->
-                        Box(
-                            modifier = Modifier
-                                .size(width = 78.dp, height = 52.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (key.isEmpty()) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable(enabled = key.isNotEmpty() && !locked) {
-                                    if (locked) return@clickable
+                        if (key.isEmpty()) {
+                            Spacer(Modifier.size(width = 78.dp, height = 52.dp))
+                        } else {
+                            AppGlassButton(
+                                onClick = {
+                                    if (locked) return@AppGlassButton
                                     digits = when (key) {
                                         "⌫" -> digits.dropLast(1)
                                         else -> if (digits.length < 4) digits + key else digits
@@ -166,20 +146,19 @@ fun PinDialog(
                                         digits = ""
                                     }
                                 },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(key, fontFamily = NotesFont, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                                enabled = !locked,
+                                modifier = Modifier.size(width = 78.dp, height = 52.dp),
+                                height = 52.dp,
+                                shapeRadius = 16.dp,
+                            ) {
+                                Text(key, fontFamily = NotesFont, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                            }
                         }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            Text(
-                "Закрыть",
-                modifier = Modifier.clickable(onClick = onDismiss).padding(8.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontFamily = NotesFont,
-            )
+            AppGlassAction("Закрыть", onDismiss, emphasized = false)
         }
     }
 }
@@ -198,8 +177,7 @@ fun TableSizeDialog(
             modifier = Modifier
                 .padding(horizontal = 28.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .liquidGlass(RoundedCornerShape(28.dp))
                 .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -248,19 +226,8 @@ fun TableSizeDialog(
             }
             Spacer(Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Text(
-                    "Отмена",
-                    modifier = Modifier.clickable(onClick = onDismiss).padding(12.dp),
-                    fontFamily = NotesFont,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "Вставить",
-                    modifier = Modifier.clickable { onCreate(rows, cols) }.padding(12.dp),
-                    fontFamily = NotesFont,
-                    fontWeight = FontWeight.SemiBold,
-                    color = NotesPurple,
-                )
+                AppGlassAction("Отмена", onDismiss, emphasized = false)
+                AppGlassAction("Вставить", { onCreate(rows, cols) })
             }
         }
     }
@@ -279,8 +246,7 @@ fun LinkDialog(
             modifier = Modifier
                 .padding(horizontal = 28.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .liquidGlass(RoundedCornerShape(28.dp))
                 .padding(22.dp),
         ) {
             Text("Ссылка", style = MaterialTheme.typography.titleLarge, fontFamily = NotesFont)
@@ -325,28 +291,11 @@ fun LinkDialog(
             }
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    "Отмена",
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    fontFamily = NotesFont,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "Готово",
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            val trimmed = value.trim()
-                            if (isSafeLink(trimmed)) onConfirm(trimmed) else rejected = true
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    fontFamily = NotesFont,
-                    fontWeight = FontWeight.SemiBold,
-                    color = NotesPurple,
-                )
+                AppGlassAction("Отмена", onDismiss, emphasized = false)
+                AppGlassAction("Готово", {
+                    val trimmed = value.trim()
+                    if (isSafeLink(trimmed)) onConfirm(trimmed) else rejected = true
+                })
             }
         }
     }

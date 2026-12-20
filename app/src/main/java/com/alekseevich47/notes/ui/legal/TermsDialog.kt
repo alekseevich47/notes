@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.alekseevich47.notes.ui.components.liquidGlass
 import com.alekseevich47.notes.ui.theme.NotesFont
 
 @Composable
@@ -45,8 +46,7 @@ fun TermsDialog(onClose: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxHeight * 0.88f)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(plate)
+                    .liquidGlass(RoundedCornerShape(28.dp))
                     .padding(22.dp),
             ) {
                 Text(

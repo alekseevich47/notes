@@ -14,6 +14,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.alekseevich47.notes.data.secure.ThemeStore
+import com.alekseevich47.notes.data.secure.WallpaperStore
+import com.alekseevich47.notes.domain.ThemeMode
 import com.alekseevich47.notes.log.AppLog
 import com.alekseevich47.notes.ui.NotesRoot
 import com.alekseevich47.notes.ui.theme.NotesTheme
@@ -23,6 +25,7 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var themeStore: ThemeStore
+    @Inject lateinit var wallpaperStore: WallpaperStore
 
     private var openNoteId by mutableLongStateOf(-1L)
     private var askMic by mutableStateOf(false)
@@ -37,7 +40,10 @@ class MainActivity : ComponentActivity() {
         consumeIntent(intent)
         setContent {
             val theme by themeStore.themeMode.collectAsStateWithLifecycle()
-            NotesTheme(themeMode = theme) {
+            val lightWallpaper by wallpaperStore.light.collectAsStateWithLifecycle()
+            val darkWallpaper by wallpaperStore.dark.collectAsStateWithLifecycle()
+            val wallpaperId = if (theme == ThemeMode.DARK) darkWallpaper else lightWallpaper
+            NotesTheme(themeMode = theme, wallpaperId = wallpaperId) {
                 NotesRoot(
                     pendingNoteId = openNoteId.takeIf { it > 0 },
                     askForMic = askMic,

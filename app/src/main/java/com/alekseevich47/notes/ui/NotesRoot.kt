@@ -26,12 +26,14 @@ import com.alekseevich47.notes.ui.theme.NotesFont
 import com.alekseevich47.notes.ui.theme.NotesPurple
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -46,8 +48,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.alekseevich47.notes.R
 import com.alekseevich47.notes.domain.MicPhase
+import com.alekseevich47.notes.player.WaveformAmplitudes
 import com.alekseevich47.notes.log.AppLog
 import com.alekseevich47.notes.ui.components.AppDialog
+import com.alekseevich47.notes.ui.components.AppWallpaper
+import com.alekseevich47.notes.ui.components.liquidGlass
+import com.alekseevich47.notes.ui.components.rememberAppBackdrop
 import com.alekseevich47.notes.ui.components.DateRangeModal
 import com.alekseevich47.notes.ui.components.GlassBottomBar
 import com.alekseevich47.notes.ui.components.ShellTab
@@ -64,6 +70,7 @@ import com.alekseevich47.notes.ui.notes.EditorViewModel
 import com.alekseevich47.notes.ui.notes.NotesListScreen
 import com.alekseevich47.notes.ui.notes.NotesViewModel
 import com.alekseevich47.notes.ui.player.StickyPlayer
+import java.io.File
 import com.alekseevich47.notes.ui.record.RecordSheet
 import com.alekseevich47.notes.ui.settings.SettingsScreen
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -71,8 +78,7 @@ import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import androidx.compose.runtime.CompositionLocalProvider
 import com.alekseevich47.notes.ui.components.LocalAppBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.styropyr0.prismal.sources.prismalGlassLayer
 
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -91,7 +97,6 @@ fun NotesRoot(
     editorVm: EditorViewModel = hiltViewModel(),
 ) {
     val ui by shell.ui.collectAsStateWithLifecycle()
-    val noteChoices by notesVm.notes.collectAsStateWithLifecycle()
     val phase by shell.session.phase.collectAsStateWithLifecycle()
     val lastNote by shell.session.lastNoteId.collectAsStateWithLifecycle()
     val toast by shell.toast.collectAsStateWithLifecycle()
@@ -103,13 +108,14 @@ fun NotesRoot(
     val density = LocalDensity.current
     var stickyPx by remember { mutableIntStateOf(0) }
     val showSticky = ui.screen != Screen.EDITOR && playback.engaged && playback.noteId != null
+    val playbackPath = editorVm.player.loadedPath()
+    val amplitudes by produceState(emptyList<Int>(), playback.noteId, playbackPath) {
+        value = if (playbackPath == null) emptyList() else WaveformAmplitudes.amplitudes(File(playbackPath))
+    }
     val insetTarget = if (showSticky) with(density) { stickyPx.toDp() } + 8.dp else 0.dp
     val listInset by animateDpAsState(insetTarget, tween(240), label = "sticky-inset")
-    val screenBackground = MaterialTheme.colorScheme.background
-    val backdrop = rememberLayerBackdrop {
-        drawRect(screenBackground)
-        drawContent()
-    }
+    val backdrop = rememberAppBackdrop()
+    val chromeBackdrop = rememberAppBackdrop()
     var openedDone by remember { mutableStateOf<Long?>(null) }
     var explainPermissions by remember { mutableStateOf(false) }
     val micDenied = stringResource(R.string.permission_mic_denied)
@@ -166,31 +172,40 @@ fun NotesRoot(
         if (phase == MicPhase.RECORDING) shell.toggleRecording()
     }
 
-    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+    Surface(color = Color.Transparent, modifier = Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
         Box(Modifier.fillMaxSize()) {
             if (ui.screen == Screen.EDITOR) {
+                AppWallpaper()
                 ui.editorId?.let { id ->
                     key(id) {
                         EditorScreen(
                             noteId = id,
-                            notes = noteChoices,
                             onBack = {
                                 shell.showList()
                             },
-                            onOpenNote = shell::openEditor,
                             onToast = shell::toast,
                         )
                     }
                 }
             } else {
-                CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
-                Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .prismalGlassLayer(chromeBackdrop),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .prismalGlassLayer(backdrop),
+                    ) {
+                        AppWallpaper()
+                    }
                     if (ui.screen == Screen.SETTINGS) {
                         SettingsScreen(
                             onToast = shell::toast,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .layerBackdrop(backdrop)
                                 .statusBarsPadding(),
                         )
                     } else {
@@ -204,9 +219,11 @@ fun NotesRoot(
                         )
                     }
                 }
-                }
             }
             val recording = phase == MicPhase.RECORDING || phase == MicPhase.PROCESSING
+            CompositionLocalProvider(
+                LocalAppBackdrop provides if (ui.screen == Screen.EDITOR) backdrop else chromeBackdrop,
+            ) {
             if (recording) {
                 RecordSheet(
                     visible = true,
@@ -216,15 +233,21 @@ fun NotesRoot(
                 )
             }
             if (showSticky) {
-                CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
                 StickyPlayer(
                     state = playback,
+                    amplitudes = amplitudes,
                     onToggle = {
                         context.startService(
                             Intent(context, PlaybackService::class.java).setAction(PlaybackService.ACTION_TOGGLE),
                         )
                     },
                     onSeek = editorVm.player::seekFraction,
+                    onShare = {
+                        editorVm.player.share(context) { ok ->
+                            if (!ok) shell.toast("Не удалось подготовить запись")
+                        }
+                    },
+                    onVolume = editorVm.player::setVolume,
                     onDismiss = {
                         context.startService(
                             Intent(context, PlaybackService::class.java).setAction(PlaybackService.ACTION_STOP),
@@ -236,10 +259,8 @@ fun NotesRoot(
                         .padding(bottom = 104.dp)
                         .onSizeChanged { stickyPx = it.height },
                 )
-                }
             }
             if (ui.screen != Screen.EDITOR) {
-                CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
                 GlassBottomBar(
                     tab = if (ui.screen == Screen.SETTINGS) ShellTab.SETTINGS else ShellTab.NOTES,
                     phase = phase,
@@ -262,7 +283,6 @@ fun NotesRoot(
                     },
                     modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
                 )
-                }
             }
             ToastHost(message = toast, onDismiss = shell::dismissToast)
             if (explainPermissions) {
@@ -298,8 +318,7 @@ fun NotesRoot(
                 ) {
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.surface)
+                            .liquidGlass(RoundedCornerShape(24.dp))
                             .padding(horizontal = 28.dp, vertical = 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -313,6 +332,8 @@ fun NotesRoot(
                     }
                 }
             }
+            }
+        }
         }
     }
 }

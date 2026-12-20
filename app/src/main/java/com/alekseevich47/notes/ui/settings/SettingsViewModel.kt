@@ -15,7 +15,9 @@ import com.alekseevich47.notes.stt.sanitized
 import com.alekseevich47.notes.data.secure.PinThrottle
 import com.alekseevich47.notes.data.secure.SecureSettingsStore
 import com.alekseevich47.notes.data.secure.ThemeStore
+import com.alekseevich47.notes.data.secure.WallpaperStore
 import com.alekseevich47.notes.domain.ThemeMode
+import com.alekseevich47.notes.domain.WallpaperId
 import com.alekseevich47.notes.log.AppLog
 import com.alekseevich47.notes.service.ModelWarmupService
 import com.alekseevich47.notes.service.OemPowerSettings
@@ -32,6 +34,7 @@ class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: SecureSettingsStore,
     private val themeStore: ThemeStore,
+    private val wallpaperStore: WallpaperStore,
     private val downloads: ModelDownloadManager,
     private val engines: EngineDirector,
 ) : ViewModel() {
@@ -43,6 +46,8 @@ class SettingsViewModel @Inject constructor(
         memoryClassMb = activityManager?.memoryClass ?: 0,
     )
     val theme: StateFlow<ThemeMode> = themeStore.themeMode
+    val lightWallpaper: StateFlow<WallpaperId> = wallpaperStore.light
+    val darkWallpaper: StateFlow<WallpaperId> = wallpaperStore.dark
     val pinHash: StateFlow<String?> = settings.pinHash
     val models: StateFlow<List<ModelCardState>> = downloads.cards
     val modelEnabled: StateFlow<Map<ModelKind, Boolean>> = settings.modelEnabled
@@ -67,6 +72,12 @@ class SettingsViewModel @Inject constructor(
         val previous = theme.value
         themeStore.setTheme(mode)
         AppLog.i(TAG, "theme $previous -> $mode")
+    }
+
+    fun setWallpaper(id: WallpaperId) {
+        val previous = wallpaperStore.selected(id.theme)
+        wallpaperStore.set(id)
+        AppLog.i(TAG, "wallpaper $previous -> $id")
     }
 
     fun setWarmupOnBoot(enabled: Boolean) {

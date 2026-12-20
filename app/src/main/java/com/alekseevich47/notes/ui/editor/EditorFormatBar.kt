@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import com.alekseevich47.notes.domain.MarkStyle
+import com.alekseevich47.notes.ui.components.AppGlassIconButton
 import com.alekseevich47.notes.ui.components.liquidGlass
 import com.alekseevich47.notes.ui.theme.NotesPurple
 
@@ -174,31 +175,13 @@ private fun RowScope.FormatIcon(
     active: Boolean,
     onClick: () -> Unit,
 ) {
-    val well = if (active) NotesPurple else MaterialTheme.colorScheme.surfaceVariant
-    val glyph = if (active) Color.White else MaterialTheme.colorScheme.onSurface
-    Box(
-        modifier = Modifier
-            .width(48.dp)
-            .height(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(if (active) RoundedCornerShape(9.dp) else CircleShape)
-                .background(well),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                icon,
-                contentDescription = label,
-                modifier = Modifier.size(20.dp),
-                tint = glyph,
-            )
-        }
-    }
+    AppGlassIconButton(
+        icon = icon,
+        label = label,
+        onClick = onClick,
+        tint = if (active) NotesPurple else MaterialTheme.colorScheme.onSurface,
+        size = 44.dp,
+    )
 }
 
 /** Letter S with a horizontal stroke through the middle. */

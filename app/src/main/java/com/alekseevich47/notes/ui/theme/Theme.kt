@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.alekseevich47.notes.R
 import com.alekseevich47.notes.domain.ThemeMode
+import com.alekseevich47.notes.domain.WallpaperId
 
 val NotesPurple = Color(0xFF6C4CFF)
 val NotesPurpleDeep = Color(0xFF2A165F)
@@ -75,9 +76,13 @@ private val NotesTypography = Typography(
 @Composable
 fun NotesTheme(
     themeMode: ThemeMode,
+    wallpaperId: WallpaperId = WallpaperId.plain(themeMode),
     content: @Composable () -> Unit,
 ) {
     val dark = themeMode == ThemeMode.DARK
+    val wallpaper = WallpaperCatalog.spec(
+        if (wallpaperId.theme == themeMode) wallpaperId else WallpaperId.plain(themeMode),
+    )
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -89,12 +94,18 @@ fun NotesTheme(
     }
     val tier = rememberHardwarePerfTier()
     val reduceMotion = currentReduceMotion()
+    val base = if (dark) DarkColors else LightColors
     CompositionLocalProvider(
         LocalPerfTier provides tier,
         LocalReduceMotion provides reduceMotion,
+        LocalWallpaper provides wallpaper,
     ) {
         MaterialTheme(
-            colorScheme = if (dark) DarkColors else LightColors,
+            colorScheme = base.copy(
+                onBackground = wallpaper.ink,
+                onSurface = wallpaper.ink,
+                onSurfaceVariant = wallpaper.muted,
+            ),
             typography = NotesTypography,
             content = content,
         )

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.alekseevich47.notes.ui.components.liquidGlass
 import com.alekseevich47.notes.ui.theme.NotesFont
 import com.alekseevich47.notes.ui.theme.NotesPurple
 
@@ -53,8 +54,7 @@ internal fun InfoDialog(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxHeight * 0.88f)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(plate)
+                    .liquidGlass(RoundedCornerShape(28.dp))
                     .padding(22.dp),
             ) {
                 Text(
@@ -96,18 +96,9 @@ internal fun InfoDialog(
 
 @Composable
 internal fun LegalActionButton(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(NotesPurple)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 14.dp),
-        color = Color.White,
-        fontFamily = NotesFont,
-        fontWeight = FontWeight.SemiBold,
-        textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.bodyLarge,
+    com.alekseevich47.notes.ui.components.AppGlassAction(
+        label = label,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
     )
 }

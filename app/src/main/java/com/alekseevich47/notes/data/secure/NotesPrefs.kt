@@ -16,6 +16,8 @@ object NotesPrefs {
     const val STACK_V4 = "v4"
     const val SEARCH_INDEX_V2 = "search_index_v2"
     const val THEME_MODE = "theme_mode"
+    const val WALLPAPER_LIGHT = "wallpaper_light"
+    const val WALLPAPER_DARK = "wallpaper_dark"
     const val LOG_SESSION = "log_session"
     const val LAST_EXIT_LOGGED_TS = "last_exit_logged_ts"
     const val INFO_SEEN_ID = "info_seen_id"

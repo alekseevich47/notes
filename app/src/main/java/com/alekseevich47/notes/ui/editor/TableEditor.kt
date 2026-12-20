@@ -335,7 +335,7 @@ internal fun TableBlock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 4.dp)
+                .padding(start = 0.dp, end = 4.dp)
                 .onGloballyPositioned { headerPx = it.size.height.toFloat() },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1113,9 +1113,9 @@ private fun TableCellEditor(
         val monoPlate = MaterialTheme.colorScheme.surfaceVariant
         val selectionColors = LocalTextSelectionColors.current
         CompositionLocalProvider(
-            LocalTextToolbar provides toolbar,
             LocalTextSelectionColors provides selectionColors,
         ) {
+        HideSystemTextToolbar(toolbar) {
             BasicTextField(
                 value = field,
                 readOnly = readOnly,
@@ -1154,6 +1154,7 @@ private fun TableCellEditor(
                     )
                 },
             )
+        }
         }
         if (layout != null && menuState.shouldCompose && !field.selection.collapsed) {
             val shown = layout!!

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.alekseevich47.notes.ui.components.liquidGlass
 import com.alekseevich47.notes.ui.theme.NotesFont
 
 internal data class TableMenuLine(
@@ -136,9 +137,7 @@ private fun MenuCard(content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = Modifier
-            .shadow(8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.12f))
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
+            .liquidGlass(shape)
             .padding(vertical = 4.dp),
     ) {
         content()

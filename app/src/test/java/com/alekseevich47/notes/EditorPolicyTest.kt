@@ -3,7 +3,9 @@ package com.alekseevich47.notes
 import com.alekseevich47.notes.data.secure.PinHasher
 import com.alekseevich47.notes.ui.notes.EditorPinCheck
 import com.alekseevich47.notes.ui.notes.EditorPins
+import com.alekseevich47.notes.ui.notes.formatNoteStamp
 import com.alekseevich47.notes.ui.notes.lastEditedCaption
+import com.alekseevich47.notes.ui.notes.noteStampCaption
 import com.alekseevich47.notes.ui.notes.shouldClearFocusAfterImeHide
 import com.alekseevich47.notes.ui.notes.shouldDismissTableMenuOnImeHide
 import com.alekseevich47.notes.ui.editor.CellSpan
@@ -49,10 +51,25 @@ class EditorPolicyTest {
     fun editedLineUsesDeviceZoneWithoutSeconds() {
         val created = 1_700_000_000_000L
         val updated = created + 3_600_000L
-        val line = lastEditedCaption(created, updated, ZoneOffset.UTC)
+        val later = created + 3L * 24 * 3_600_000L
+        val line = lastEditedCaption(created, updated, ZoneOffset.UTC, later)
         assertEquals("последнее изменение: 14.11.2023 23:13", line)
-        assertNull(lastEditedCaption(created, created, ZoneOffset.UTC))
-        assertNull(lastEditedCaption(created, created + 500L, ZoneOffset.UTC))
+        assertNull(lastEditedCaption(created, created, ZoneOffset.UTC, later))
+        assertNull(lastEditedCaption(created, created + 500L, ZoneOffset.UTC, later))
+    }
+
+    @Test
+    fun noteStampUsesTodayYesterdayOrCalendarDate() {
+        val created = 1_700_000_000_000L
+        val sameDay = created + 3_600_000L
+        assertEquals("создано: сегодня 22:13", noteStampCaption(created, created, ZoneOffset.UTC, created))
+        assertEquals(
+            "последнее изменение: сегодня 23:13",
+            noteStampCaption(created, sameDay, ZoneOffset.UTC, sameDay),
+        )
+        val nextDay = created + 24L * 3_600_000L
+        assertEquals("создано: вчера 22:13", noteStampCaption(created, created, ZoneOffset.UTC, nextDay))
+        assertEquals("14.11.2023 22:13", formatNoteStamp(created, ZoneOffset.UTC, nextDay + 24L * 3_600_000L))
     }
 
     @Test

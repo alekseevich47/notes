@@ -36,11 +36,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import com.alekseevich47.notes.ui.components.AppGlassAction
+import com.alekseevich47.notes.ui.components.AppGlassIconButton
+import com.alekseevich47.notes.ui.components.AppGlassToggle
+import com.alekseevich47.notes.ui.components.liquidGlass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -184,8 +185,7 @@ fun BugReportDialog(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(MaterialTheme.colorScheme.surface)
+                    .liquidGlass(RoundedCornerShape(28.dp))
                     .padding(horizontal = 20.dp, vertical = 8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -197,9 +197,13 @@ fun BugReportDialog(
                         style = MaterialTheme.typography.titleLarge,
                         fontFamily = NotesFont,
                     )
-                    IconButton(onClick = onDismiss, enabled = !sending) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Закрыть")
-                    }
+                    AppGlassIconButton(
+                        icon = Icons.Outlined.Close,
+                        label = "Закрыть",
+                        onClick = onDismiss,
+                        enabled = !sending,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
                 Column(
                     Modifier
@@ -350,14 +354,13 @@ fun BugReportDialog(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                        Switch(
+                        AppGlassToggle(
                             checked = withLog,
                             onCheckedChange = {
                                 withLog = it
                                 sendError = null
                             },
                             enabled = !sending,
-                            colors = SwitchDefaults.colors(checkedTrackColor = NotesPurple),
                         )
                     }
                     Spacer(Modifier.height(14.dp))
@@ -378,57 +381,43 @@ fun BugReportDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        "Отмена",
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(enabled = !sending, role = Role.Button, onClick = onDismiss)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        fontFamily = NotesFont,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
+                    AppGlassAction("Отмена", onDismiss, enabled = !sending, emphasized = false)
+                    AppGlassAction(
                         "Отправить",
-                        modifier = Modifier
-                            .alpha(if (canSend) 1f else 0.4f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(enabled = canSend, role = Role.Button) {
-                                val form = BugReportForm(name, description)
-                                if (form.validate() != BugReportValidity.ok || sending) return@clickable
-                                val chosen = shots.toList()
-                                val includeLog = withLog
-                                sending = true
-                                sendError = null
-                                scope.launch {
+                        onClick = {
+                            val form = BugReportForm(name, description)
+                            if (form.validate() != BugReportValidity.ok || sending) return@AppGlassAction
+                            val chosen = shots.toList()
+                            val includeLog = withLog
+                            sending = true
+                            sendError = null
+                            scope.launch {
+                                try {
+                                    val prepared = BugReportMailer.prepare(
+                                        context,
+                                        form,
+                                        chosen,
+                                        includeLog,
+                                    )
                                     try {
-                                        val prepared = BugReportMailer.prepare(
-                                            context,
-                                            form,
-                                            chosen,
-                                            includeLog,
-                                        )
-                                        try {
-                                            BugReportMailer.launch(context, prepared)
-                                            onDismiss()
-                                        } catch (error: ActivityNotFoundException) {
-                                            sendError = NO_MAIL_APP
-                                            onToast(NO_MAIL_APP)
-                                        }
-                                    } catch (error: CancellationException) {
-                                        throw error
-                                    } catch (_: Exception) {
-                                        val message = "Не удалось подготовить сообщение"
-                                        sendError = message
-                                        onToast(message)
-                                    } finally {
-                                        sending = false
+                                        BugReportMailer.launch(context, prepared)
+                                        onDismiss()
+                                    } catch (error: ActivityNotFoundException) {
+                                        sendError = NO_MAIL_APP
+                                        onToast(NO_MAIL_APP)
                                     }
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (_: Exception) {
+                                    val message = "Не удалось подготовить сообщение"
+                                    sendError = message
+                                    onToast(message)
+                                } finally {
+                                    sending = false
                                 }
                             }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        fontFamily = NotesFont,
-                        fontWeight = FontWeight.SemiBold,
-                        color = NotesPurple,
+                        },
+                        enabled = canSend,
                     )
                 }
                 Text(

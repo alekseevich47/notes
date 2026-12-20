@@ -620,9 +620,9 @@ internal fun RichNoteEditor(
         Box(Modifier.fillMaxWidth()) {
             val selectionColors = LocalTextSelectionColors.current
             CompositionLocalProvider(
-                LocalTextToolbar provides toolbar,
                 LocalTextSelectionColors provides selectionColors,
             ) {
+            HideSystemTextToolbar(toolbar) {
                 applyIncoming = incoming@{ next ->
                     if (readOnly) return@incoming
                     val previous = field.text
@@ -824,6 +824,7 @@ internal fun RichNoteEditor(
                     },
                 )
             }
+            }
             val shown = layout?.takeIf {
                 !field.selection.collapsed && it.layoutInput.text.isNotEmpty()
             }
@@ -967,7 +968,10 @@ internal class RoutingTextToolbar(
         onCutRequested: (() -> Unit)?,
         onSelectAllRequested: (() -> Unit)?,
     ) {
-        val ranged = onCopyRequested != null || onCutRequested != null
+        notePlatformMenu(onCopyRequested != null || onCutRequested != null)
+    }
+
+    fun notePlatformMenu(ranged: Boolean) {
         if (!ranged) {
             selectionMenu = false
             platform.hide()

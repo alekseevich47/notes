@@ -8,8 +8,8 @@
 |--|--|
 | Имя | Заметки |
 | Package | `com.alekseevich47.notes` (debug + `.debug`) |
-| SDK | min 26 / target 35 / compile 35 |
-| Версия | 1.1.6 (14) |
+| SDK | min 26 / target 35 / compile 37 |
+| Версия | 1.1.7 (15) |
 | Компания | Loomixx · loomixx.dev@yandex.ru · https://t.me/aalekseevich47 |
 | ABI | arm64-v8a, armeabi-v7a |
 | JDK | 17 |
@@ -17,9 +17,9 @@
 
 ## Стек
 
-Kotlin, Jetpack Compose, Material 3, Manrope, Hilt, Room, EncryptedSharedPreferences, OkHttp, Media3 (ExoPlayer + MediaSession), WorkManager, Accompanist permissions, Backdrop 1.0.0.
+Kotlin, Jetpack Compose, Material 3, Manrope, Hilt, Room, EncryptedSharedPreferences, OkHttp, Media3 (ExoPlayer + MediaSession), WorkManager, Accompanist permissions, Prismal AGSL v1.0.7.
 
-Стекло кнопок, шапки, плеера, панели формата и нижнего меню — `LiquidGlassPlate` / `Modifier.liquidGlass` на Kyant Backdrop: vibrancy, blur и lens поверх слоя экрана. На API ниже 31 остаются blur/vibrancy без lens, на API ниже 33 lens не включается. Кнопка микрофона 88dp выше плашки 62dp и выступает вверх и вниз.
+Стекло кнопок, переключателей, слайдеров, шапки, плеера, панели формата и нижнего меню — Prismal AGSL (`LiquidGlassPlate` / `Modifier.liquidGlass`, `AppGlass*` обёртки). Карточки списка и настроек семплируют слой обоев. Нижнее меню, микрофон, липкий плеер и экранные диалоги семплируют отдельный слой: обои плюс контент экрана. Нижнее меню — `PrismalGlassBottomTabs`, поле поиска и редактор — `PrismalTextMagnifierHost`. Кнопка микрофона 88dp выше плашки 62dp и выступает вверх и вниз.
 
 ## Речь
 
@@ -51,7 +51,7 @@ PIN хранится только как SHA-256(pepper || pin) в EncryptedShar
 
 Список заметок показывает время создания. Кэш превью по-прежнему ключуется по `updatedAt`.
 
-Тема: светлая или тёмная. Сохранённое `SYSTEM` один раз разрешается по теме устройства при первом запуске этой версии и дальше не меняется. The theme is read from plain NotesPrefs.
+Тема: светлая или тёмная. Сохранённое `SYSTEM` один раз разрешается по теме устройства при первом запуске этой версии и дальше не меняется. The theme is read from plain NotesPrefs. В настройках пункт «Тема» открывает цветовую схему и фон: для каждой темы пять вариантов — однотонный белый или почти чёрный и четыре картинки. Цвет текста берётся из выбранного фона.
 
 При первом запуске `InfoNoticeStore` показывает «Информация». «Продолжить» сохраняет согласие с `TermsOfUse` версии 1.0. В настройках тот же текст открывает пункт «Правила использования».
 

@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alekseevich47.notes.domain.MicPhase
+import com.alekseevich47.notes.ui.components.liquidGlass
 import com.alekseevich47.notes.ui.theme.NotesFont
 import com.alekseevich47.notes.ui.theme.NotesPurple
 import kotlinx.coroutines.flow.StateFlow
@@ -60,8 +61,7 @@ fun RecordSheet(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 112.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .liquidGlass(RoundedCornerShape(28.dp))
                 .padding(20.dp),
         ) {
             Text(

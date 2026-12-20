@@ -49,14 +49,14 @@ tasks.register("downloadSherpaAar") {
 
 android {
     namespace = "com.alekseevich47.notes"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.alekseevich47.notes"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.1.6"
+        versionCode = 15
+        versionName = "1.1.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         ndk {
@@ -165,11 +165,15 @@ baselineProfile {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2025.11.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.15.0")
+    constraints {
+        implementation("androidx.core:core-ktx:1.15.0")
+        implementation("androidx.core:core:1.15.0")
+    }
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
@@ -204,7 +208,7 @@ dependencies {
     implementation("androidx.media3:media3-session:1.5.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.accompanist:accompanist-permissions:0.36.0")
-    implementation("io.github.kyant0:backdrop:1.0.0")
+    implementation("com.github.styropyr0:PrismalAGSL:v1.0.7")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     baselineProfile(project(":baselineprofile"))
 
@@ -219,4 +223,11 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+}
+
+configurations.configureEach {
+    resolutionStrategy.force(
+        "androidx.core:core:1.15.0",
+        "androidx.core:core-ktx:1.15.0",
+    )
 }

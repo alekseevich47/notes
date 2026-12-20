@@ -8,8 +8,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -19,7 +21,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
@@ -52,11 +53,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Redo
-import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -76,6 +74,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -111,12 +110,17 @@ import com.alekseevich47.notes.domain.NoteBlock
 import com.alekseevich47.notes.domain.NoteDocuments
 import com.alekseevich47.notes.domain.TextMark
 import com.alekseevich47.notes.player.PlaybackSnapshot
+import com.alekseevich47.notes.player.WaveformAmplitudes
 import com.alekseevich47.notes.service.PlaybackService
+import com.alekseevich47.notes.R
 import com.alekseevich47.notes.ui.components.AppDialog
+import com.alekseevich47.notes.ui.components.AppWallpaper
 import com.alekseevich47.notes.ui.components.LiquidGlassPlate
 import com.alekseevich47.notes.ui.components.LocalAppBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.alekseevich47.notes.ui.components.liquidGlass
+import com.alekseevich47.notes.ui.components.rememberAppBackdrop
+import com.styropyr0.prismal.components.PrismalTextMagnifierHost
+import com.styropyr0.prismal.sources.prismalGlassLayer
 import com.alekseevich47.notes.ui.components.PinDialog
 import com.alekseevich47.notes.ui.components.TableSizeDialog
 import com.alekseevich47.notes.ui.editor.EditorFormatBar
@@ -133,13 +137,12 @@ import com.alekseevich47.notes.ui.player.NotePlayerBar
 import com.alekseevich47.notes.ui.theme.NotesFont
 import com.alekseevich47.notes.ui.theme.NotesMuted
 import com.alekseevich47.notes.ui.theme.NotesPurple
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 private enum class HiddenPinStage { UNLOCK, CREATE, CONFIRM }
 
@@ -149,9 +152,7 @@ private data class CaretRequest(val token: Int = 0, val blockIndex: Int = 0, val
 @Composable
 fun EditorScreen(
     noteId: Long,
-    notes: List<com.alekseevich47.notes.domain.NoteListItem>,
     onBack: () -> Unit,
-    onOpenNote: (Long) -> Unit,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: EditorViewModel = hiltViewModel(),
@@ -252,11 +253,7 @@ fun EditorScreen(
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) viewModel.importAudio(uri, onToast)
     }
-    val screenBackground = MaterialTheme.colorScheme.background
-    val backdrop = rememberLayerBackdrop {
-        drawRect(screenBackground)
-        drawContent()
-    }
+    val backdrop = rememberAppBackdrop()
     val editingChrome = formats.bodyFocused || formats.editingCell || titleFocused
     val expand by animateFloatAsState(
         targetValue = if (editingChrome) 1f else 0f,
@@ -281,11 +278,26 @@ fun EditorScreen(
         animationSpec = tween(320),
         label = "note-card-top",
     )
-    val cardInnerTop by animateDpAsState(
-        targetValue = if (editingChrome) headerDp else 12.dp,
+    val playerDp = with(density) { playerPx.toDp() }
+    val cardBottomTarget = when {
+        editingChrome -> 0.dp
+        current?.audioPath != null -> playerDp + 8.dp
+        else -> 14.dp
+    }
+    val noteTopPad by animateDpAsState(
+        targetValue = if (editingChrome) 36.dp else 12.dp,
         animationSpec = tween(320),
-        label = "note-card-inner-top",
+        label = "note-top-pad",
     )
+    val cardBottom by animateDpAsState(
+        targetValue = cardBottomTarget,
+        animationSpec = tween(320),
+        label = "note-card-bottom",
+    )
+    val audioPath = current?.audioPath
+    val amplitudes by produceState(emptyList<Int>(), audioPath) {
+        value = if (audioPath == null) emptyList() else WaveformAmplitudes.amplitudes(File(audioPath))
+    }
     fun leaveEditing() {
         titleFocused = false
         formats.bodyFocused = false
@@ -304,9 +316,17 @@ fun EditorScreen(
                 WindowInsets.statusBars.union(WindowInsets.navigationBars),
             ),
     ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .prismalGlassLayer(backdrop),
+        ) {
+            AppWallpaper()
+        }
         if (current == null) {
             Text("Открываю…", modifier = Modifier.padding(20.dp).align(Alignment.Center), fontFamily = NotesFont)
         } else {
+            PrismalTextMagnifierHost(backdrop = backdrop, modifier = Modifier.fillMaxSize()) {
             val flow = remember(current.document) { NoteDocuments.flow(current.document) }
             val structure = remember(flow) { flow.count { it.kind == BlockKind.TABLE } to flow.size }
             val lastText = remember(flow) { flow.indexOfLast { it.kind == BlockKind.TEXT } }
@@ -346,33 +366,27 @@ fun EditorScreen(
                     .fillMaxSize()
                     .padding(top = cardTop)
                     .padding(horizontal = 14.dp)
-                    .layerBackdrop(backdrop)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(bottom = cardBottom)
+                    .liquidGlass(
+                        RoundedCornerShape(28.dp),
+                        surface = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                    )
                     .padding(horizontal = 16.dp)
-                    .padding(top = cardInnerTop, bottom = 12.dp),
+                    .padding(top = noteTopPad, bottom = 12.dp),
             ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            AnimatedVisibility(
+                visible = !editingChrome,
+                enter = fadeIn(tween(280)) + expandVertically(tween(320)),
+                exit = fadeOut(tween(220)) + shrinkVertically(tween(320)),
+            ) {
                 Text(
                     noteStampCaption(current.createdAt, current.updatedAt),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.labelMedium,
                     color = NotesMuted,
                     fontFamily = NotesFont,
                     maxLines = 1,
                 )
-                if (current.audioPath != null) {
-                    Text(
-                        "Голосовая заметка",
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(NotesPurple.copy(alpha = 0.12f))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = NotesPurple,
-                        fontFamily = NotesFont,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
             }
             BasicTextField(
                 value = current.title,
@@ -415,7 +429,6 @@ fun EditorScreen(
                         reminders = allReminders.filter { it.noteId == current.id },
                         onTodo = viewModel::setTodoDone,
                         onSave = viewModel::saveAi,
-                        onEditNote = { showAi = false },
                         onUpdateReminder = remindersVm::update,
                         onDeleteReminder = remindersVm::delete,
                         modifier = Modifier.fillMaxSize(),
@@ -543,14 +556,78 @@ fun EditorScreen(
                             formats.bodyFocused || formats.editingCell ->
                                 with(density) { formatBarPx.toDp() } + imeDp + 16.dp
                             titleFocused -> imeDp + 16.dp
-                            current.audioPath != null ->
-                                with(density) { playerPx.toDp() } + 16.dp
                             else -> 24.dp
                         }
                         Spacer(Modifier.height(scrollTail))
                     }
                 }
                 }
+                }
+            }
+            AnimatedVisibility(
+                visible = current.audioPath != null &&
+                    !showAi &&
+                    !formats.bodyFocused &&
+                    !formats.editingCell,
+                modifier = Modifier
+                    .align(Alignment.Start)
+                    .padding(top = 8.dp),
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(120)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(NotesPurple.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Outlined.Mic,
+                        contentDescription = null,
+                        tint = NotesPurple,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "Голосовая заметка",
+                        color = NotesPurple,
+                        fontFamily = NotesFont,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = showAi &&
+                    current.ai != null &&
+                    !formats.bodyFocused &&
+                    !formats.editingCell,
+                modifier = Modifier
+                    .align(Alignment.Start)
+                    .padding(top = 8.dp),
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(120)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(NotesPurple.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = NotesPurple,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "Распознано ИИ",
+                        color = NotesPurple,
+                        fontFamily = NotesFont,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
             }
@@ -563,6 +640,7 @@ fun EditorScreen(
             }
             NotePlayerBar(
                 state = playback,
+                amplitudes = amplitudes,
                 onToggle = {
                     val path = current.audioPath ?: return@NotePlayerBar
                     val sameSession = playback.engaged && playback.noteId == current.id
@@ -592,8 +670,8 @@ fun EditorScreen(
                 onVolume = viewModel.player::setVolume,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .onSizeChanged { playerPx = it.height },
+                    .onSizeChanged { playerPx = it.height }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             )
         }
         AnimatedVisibility(
@@ -609,30 +687,12 @@ fun EditorScreen(
                 modifier = Modifier.onSizeChanged { formatBarPx = it.height },
             )
         }
-        if (formats.bodyFocused || formats.editingCell) {
-            val formatDp = with(density) { formatBarPx.toDp() }
-            val imeDp = with(density) { WindowInsets.ime.getBottom(density).toDp() }
-            Row(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 22.dp, bottom = formatDp + imeDp + 10.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                GlassRoundButton(Icons.AutoMirrored.Outlined.Undo, "Отменить", viewModel::undo, enabled = canUndo, size = 40.dp, tint = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.width(8.dp))
-                GlassRoundButton(Icons.AutoMirrored.Outlined.Redo, "Вернуть", viewModel::redo, enabled = canRedo, size = 40.dp, tint = MaterialTheme.colorScheme.onSurface)
-            }
-        }
         EditorHeader(
-            title = current?.title.orEmpty(),
-            notes = notes,
-            noteId = noteId,
             showAi = showAi,
             aiBusy = aiBusy,
             onBack = {
                 if (editingChrome) leaveEditing() else viewModel.close(onBack)
             },
-            onPick = { id -> viewModel.close { onOpenNote(id) } },
             onText = { showAi = false },
             onAi = {
                 if (current?.ai != null) showAi = true else viewModel.askAi()
@@ -642,6 +702,11 @@ fun EditorScreen(
                 .align(Alignment.TopCenter)
                 .onSizeChanged { headerPx = it.height },
             chromeProgress = 1f - expand,
+            showHistory = formats.bodyFocused || formats.editingCell,
+            canUndo = canUndo,
+            canRedo = canRedo,
+            onUndo = viewModel::undo,
+            onRedo = viewModel::redo,
         )
         val showAudioButton = current != null &&
             current.audioPath == null &&
@@ -674,6 +739,7 @@ fun EditorScreen(
                     Spacer(Modifier.height(12.dp))
                     Text("Расшифровка аудио…", fontFamily = NotesFont)
                 }
+            }
             }
         }
     }
@@ -986,7 +1052,7 @@ private fun NoteTextBlock(
         formats = formats,
         pinDialogVisible = pinDialogVisible,
         surface = surface,
-        modifier = Modifier.padding(horizontal = 20.dp),
+        modifier = Modifier,
         blockIndex = blockIndex,
         placeholder = placeholder,
         hasTableAbove = hasTableAbove,
@@ -1010,10 +1076,10 @@ internal fun noteStampCaption(
     createdAt: Long,
     updatedAt: Long,
     zone: ZoneId = ZoneId.systemDefault(),
+    nowMillis: Long = System.currentTimeMillis(),
 ): String {
     val edited = updatedAt > createdAt + 1_500L
-    val stamp = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-        .format(Instant.ofEpochMilli(if (edited) updatedAt else createdAt).atZone(zone))
+    val stamp = formatNoteStamp(if (edited) updatedAt else createdAt, zone, nowMillis)
     return if (edited) "последнее изменение: $stamp" else "создано: $stamp"
 }
 
@@ -1021,11 +1087,10 @@ internal fun lastEditedCaption(
     createdAt: Long,
     updatedAt: Long,
     zone: ZoneId = ZoneId.systemDefault(),
+    nowMillis: Long = System.currentTimeMillis(),
 ): String? {
     if (updatedAt <= createdAt + 1_500L) return null
-    val stamp = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-        .format(Instant.ofEpochMilli(updatedAt).atZone(zone))
-    return "последнее изменение: $stamp"
+    return "последнее изменение: ${formatNoteStamp(updatedAt, zone, nowMillis)}"
 }
 
 /** Caret bottom inside the scroll content: field top, padding above the text, then the cursor. */
