@@ -9,16 +9,17 @@
 | Имя | Заметки |
 | Package | `com.alekseevich47.notes` (debug + `.debug`) |
 | SDK | min 26 / target 35 / compile 35 |
-| Версия | 1.0.1 (2) |
+| Версия | 1.1.6 (14) |
 | Компания | Loomixx · loomixx.dev@yandex.ru · https://t.me/aalekseevich47 |
 | ABI | arm64-v8a, armeabi-v7a |
 | JDK | 17 |
+| Релиз | см. [RELEASE.md](RELEASE.md) — upload keystore, AAB/APK, обновления |
 
 ## Стек
 
-Kotlin, Jetpack Compose, Material 3, Manrope, Hilt, Room, EncryptedSharedPreferences, OkHttp, Media3 (ExoPlayer + MediaSession), WorkManager, Accompanist permissions, Haze 1.5.2.
+Kotlin, Jetpack Compose, Material 3, Manrope, Hilt, Room, EncryptedSharedPreferences, OkHttp, Media3 (ExoPlayer + MediaSession), WorkManager, Accompanist permissions, Backdrop 1.0.0.
 
-Стекло нижнего меню — `LiquidGlassPlate`: Haze blur и полупрозрачная заливка. AGSL / RenderEffect не используем: на Tecno/HiOS он ломает композитинг. Кнопка микрофона 88dp выше плашки 62dp и выступает вверх и вниз. Кнопка «+» на своей плите ставит `blur = false` и не блюрит себя. Нижняя плашка блюр оставляет.
+Стекло кнопок, шапки, плеера, панели формата и нижнего меню — `LiquidGlassPlate` / `Modifier.liquidGlass` на Kyant Backdrop: vibrancy, blur и lens поверх слоя экрана. На API ниже 31 остаются blur/vibrancy без lens, на API ниже 33 lens не включается. Кнопка микрофона 88dp выше плашки 62dp и выступает вверх и вниз.
 
 ## Речь
 

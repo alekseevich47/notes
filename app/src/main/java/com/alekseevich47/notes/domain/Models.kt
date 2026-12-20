@@ -177,6 +177,7 @@ data class Note(
     val updatedAt: Long,
     val seq: Int,
     val searchBlob: String,
+    val ai: NoteAiView? = null,
 )
 
 /** Caret in [NoteDocuments.flow] after a structural edit. */
@@ -226,6 +227,24 @@ object NoteDocuments {
             builder.append(document.trailing)
         }
         return builder.toString()
+    }
+
+    /** Puts a transcript into an empty note, or after the text that is already there. */
+    fun withTranscript(document: NoteDocument, transcript: String): NoteDocument {
+        val extra = transcript.trim()
+        if (extra.isEmpty()) return document
+        val blocks = flow(document).toMutableList()
+        val hasTable = blocks.any { it.kind == BlockKind.TABLE }
+        val hasText = blocks.any { it.kind == BlockKind.TEXT && it.text.isNotBlank() }
+        if (!hasTable && !hasText) return NoteDocument(text = extra)
+        val last = blocks.lastOrNull()
+        if (last != null && last.kind == BlockKind.TEXT) {
+            val joined = if (last.text.isBlank()) extra else last.text.trimEnd() + "\n\n" + extra
+            blocks[blocks.lastIndex] = last.copy(text = joined)
+        } else {
+            blocks += NoteBlock(kind = BlockKind.TEXT, text = extra)
+        }
+        return pack(blocks)
     }
 
     /**

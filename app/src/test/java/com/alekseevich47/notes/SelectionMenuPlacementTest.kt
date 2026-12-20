@@ -6,7 +6,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import com.alekseevich47.notes.ui.editor.placeSelectionMenu
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,10 +26,11 @@ class SelectionMenuPlacementTest {
     }
 
     @Test
-    fun aboveOrBelowDependsOnlyOnTheReserve() {
+    fun aboveOrBelowDependsOnThePlateOnScreen() {
         val selectionTop = 40f
         val selectionBottom = 60f
-        val tallReserve = place(
+        // Tall overflow reserve must not push a short primary plate below.
+        val shortPlate = place(
             plate = IntSize(40, 20),
             reserve = IntSize(80, 200),
             top = selectionTop,
@@ -38,11 +38,11 @@ class SelectionMenuPlacementTest {
             left = 100f,
             right = 180f,
         )
-        val shortPlateWouldFitAbove = anchorTop + selectionTop - gap - 20 >= margin
-        assertTrue(shortPlateWouldFitAbove)
-        assertEquals(selectionBottom.toInt() + gap, topEdge(tallReserve))
+        assertTrue(anchorTop + selectionTop - gap - 20 >= margin)
+        assertEquals(selectionTop.toInt() - gap, bottomEdge(shortPlate, 20))
 
-        val shortReserve = place(
+        // Tall plate that does not fit above flips below the selection.
+        val tallPlate = place(
             plate = IntSize(40, 400),
             reserve = IntSize(80, 40),
             top = 400f,
@@ -50,9 +50,7 @@ class SelectionMenuPlacementTest {
             left = 100f,
             right = 180f,
         )
-        val tallPlateWouldNotFitAbove = anchorTop + 400f - gap - 400 >= margin
-        assertFalse(tallPlateWouldNotFitAbove)
-        assertEquals(400 - gap, bottomEdge(shortReserve, 400))
+        assertEquals(420 + gap, topEdge(tallPlate))
     }
 
     @Test
@@ -176,6 +174,22 @@ class SelectionMenuPlacementTest {
             viewportBottom = 900,
         )
         assertEquals(900 - margin, bottomEdge(below, plate.height))
+    }
+
+    @Test
+    fun fullViewportSelectionPinsUnderTheHeader() {
+        val plate = IntSize(80, 40)
+        val pinned = place(
+            plate = plate,
+            reserve = IntSize(80, 200),
+            top = 100f,
+            bottom = 920f,
+            left = 100f,
+            right = 180f,
+            viewportTop = 120,
+            viewportBottom = 900,
+        )
+        assertEquals(120 + margin, topEdge(pinned))
     }
 
     private val anchorTop = 0

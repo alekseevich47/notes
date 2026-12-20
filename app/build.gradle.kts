@@ -1,5 +1,6 @@
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -11,7 +12,7 @@ plugins {
     id("androidx.baselineprofile")
 }
 
-val sherpaAarVersion = "2.0.1"
+val sherpaAarVersion = "2.0.3"
 val sherpaAarFile = file("libs/sherpa-onnx-$sherpaAarVersion.aar")
 val sherpaAarUrl =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaAarVersion/sherpa-onnx-$sherpaAarVersion.aar"
@@ -54,8 +55,8 @@ android {
         applicationId = "com.alekseevich47.notes"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 14
+        versionName = "1.1.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         ndk {
@@ -65,6 +66,13 @@ android {
 
     // Shared debug keystore so CI and local APKs share the same certificate and
     // can update each other without uninstall (Play/sideload INSTALL_FAILED_UPDATE_INCOMPATIBLE).
+    // Release/upload key lives in keystore.properties (gitignored) + upload.keystore.
+    val releasePropsFile = rootProject.file("keystore.properties")
+    val releaseProps = Properties().apply {
+        if (releasePropsFile.exists()) {
+            releasePropsFile.inputStream().use(::load)
+        }
+    }
     signingConfigs {
         getByName("debug") {
             storeFile = file("keystore/debug.keystore")
@@ -72,13 +80,27 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        create("release") {
+            val store = releaseProps.getProperty("storeFile")
+            val storePass = releaseProps.getProperty("storePassword")
+            val alias = releaseProps.getProperty("keyAlias")
+            val keyPass = releaseProps.getProperty("keyPassword")
+            check(!store.isNullOrBlank() && !storePass.isNullOrBlank() && !alias.isNullOrBlank() && !keyPass.isNullOrBlank()) {
+                "Release signing needs keystore.properties (see keystore.properties.example). " +
+                    "Keep upload.keystore + passwords backed up: without them market updates are impossible."
+            }
+            storeFile = file(store)
+            storePassword = storePass
+            keyAlias = alias
+            keyPassword = keyPass
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -93,6 +115,7 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-opt"
+            // Local profile builds stay on the debug cert; market builds use release.
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
             isDebuggable = false
@@ -142,7 +165,7 @@ baselineProfile {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
+    val composeBom = platform("androidx.compose:compose-bom:2025.11.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
@@ -160,14 +183,14 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
 
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    ksp("androidx.room:room-compiler:2.6.1")
+    implementation("androidx.room:room-runtime:2.7.2")
+    implementation("androidx.room:room-ktx:2.7.2")
+    ksp("androidx.room:room-compiler:2.7.2")
 
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
-    implementation("com.google.dagger:hilt-android:2.52")
-    ksp("com.google.dagger:hilt-compiler:2.52")
+    implementation("com.google.dagger:hilt-android:2.57.2")
+    ksp("com.google.dagger:hilt-compiler:2.57.2")
     implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
     implementation("androidx.hilt:hilt-work:1.2.0")
     ksp("androidx.hilt:hilt-compiler:1.2.0")
@@ -181,7 +204,7 @@ dependencies {
     implementation("androidx.media3:media3-session:1.5.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.accompanist:accompanist-permissions:0.36.0")
-    implementation("dev.chrisbanes.haze:haze:1.5.2")
+    implementation("io.github.kyant0:backdrop:1.0.0")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     baselineProfile(project(":baselineprofile"))
 

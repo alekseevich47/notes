@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
-import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,7 +75,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.text.AnnotatedString
@@ -108,7 +106,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.alekseevich47.notes.ui.theme.NotesPurple
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
@@ -200,11 +197,8 @@ internal fun RichNoteEditor(
     val gestures = remember { EditorGestureCallbacks() }
     val density = LocalDensity.current
     val view = LocalView.current
-    val tapWait = LocalViewConfiguration.current.doubleTapTimeoutMillis.coerceAtMost(260L)
     var textCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var menuOverflow by remember { mutableStateOf(false) }
-    var caretHold by remember { mutableStateOf(false) }
-    val caretHoldJob = remember { object { var job: Job? = null } }
     var pasteAnchor by remember { mutableStateOf<Rect?>(null) }
     val pasteGuard = remember { intArrayOf(0) }
     var linkDraft by remember { mutableStateOf<TextRange?>(null) }
@@ -566,46 +560,33 @@ internal fun RichNoteEditor(
         scope.launch { bring.bringIntoView(rect) }
     }
 
-    fun holdCaret() {
-        caretHold = true
-        caretHoldJob.job?.cancel()
-        caretHoldJob.job = scope.launch {
-            delay(tapWait)
-            caretHold = false
-        }
-    }
-
+    val tapFollowUp = remember { object { var job: Job? = null } }
     gestures.onTapUp = {
-        if (field.selection.collapsed) holdCaret()
-        scope.launch {
+        tapFollowUp.job?.cancel()
+        tapFollowUp.job = scope.launch {
             withFrameNanos { }
             if (blockFocused && !formats.editingCell) formats.caretToken++
         }
     }
     gestures.onDoubleTap = doubleTap@{ pos ->
-        caretHoldJob.job?.cancel()
-        caretHold = true
-        val result = layout
-        val range = result?.let { WordBounds.at(field.text, it.getOffsetForPosition(pos)) }
-        if (result == null || range == null) {
-            caretHold = false
-            return@doubleTap
-        }
+        tapFollowUp.job?.cancel()
+        val result = layout ?: return@doubleTap
+        val range = WordBounds.at(field.text, result.getOffsetForPosition(pos)) ?: return@doubleTap
         if (!hiddenUnlocked && HiddenText.cursorInside(marks, range.start, range.end)) {
             requestUnlock()
-            caretHold = false
             return@doubleTap
         }
-        scope.launch {
-            withFrameNanos { }
+        val selected = selectEditableText(view, field.text, range.start, range.end)
+        if (!selected) {
             val old = field.selection
-            field = field.copy(selection = range)
-            menuOverflow = false
-            toolbar.markSelectionShown()
-            menuState.onSelectionChanged(old, range)
-            pasteAnchor = null
-            caretHold = false
+            if (old != range) {
+                field = field.copy(selection = range)
+                menuState.onSelectionChanged(old, range)
+            }
         }
+        menuOverflow = false
+        toolbar.markSelectionShown()
+        pasteAnchor = null
     }
     gestures.onLongPress = longPress@{ pos ->
         val result = layout ?: return@longPress
@@ -638,17 +619,9 @@ internal fun RichNoteEditor(
     Column(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth()) {
             val selectionColors = LocalTextSelectionColors.current
-            val shownColors = if (caretHold) {
-                TextSelectionColors(
-                    handleColor = Color.Transparent,
-                    backgroundColor = selectionColors.backgroundColor,
-                )
-            } else {
-                selectionColors
-            }
             CompositionLocalProvider(
                 LocalTextToolbar provides toolbar,
-                LocalTextSelectionColors provides shownColors,
+                LocalTextSelectionColors provides selectionColors,
             ) {
                 applyIncoming = incoming@{ next ->
                     if (readOnly) return@incoming
@@ -818,7 +791,11 @@ internal fun RichNoteEditor(
                         )
                         .editorTapGestures(gestures),
                     textStyle = bodyStyle,
-                    cursorBrush = SolidColor(if (caretHold) Color.Transparent else NotesPurple),
+                    // Caret hold covers the double-tap window; a ranged selection
+                    // must never show the insertion caret beside the handles.
+                    cursorBrush = SolidColor(
+                        if (!field.selection.collapsed) Color.Transparent else NotesPurple,
+                    ),
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
                         autoCorrectEnabled = true,

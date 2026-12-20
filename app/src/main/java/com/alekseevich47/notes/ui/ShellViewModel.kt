@@ -2,19 +2,23 @@ package com.alekseevich47.notes.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alekseevich47.notes.data.repository.NotesRepository
 import com.alekseevich47.notes.data.secure.InfoNoticeStore
 import com.alekseevich47.notes.domain.MicPhase
+import com.alekseevich47.notes.domain.NoteDocument
 import com.alekseevich47.notes.log.AppLog
 import com.alekseevich47.notes.service.PlaybackService
 import com.alekseevich47.notes.service.RecordingService
+import com.alekseevich47.notes.stt.AudioImport
 import com.alekseevich47.notes.stt.RecordingSession
 import com.alekseevich47.notes.ui.legal.TermsOfUse
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,12 +39,16 @@ class ShellViewModel @Inject constructor(
     private val repository: NotesRepository,
     val session: RecordingSession,
     private val infoNotices: InfoNoticeStore,
+    private val audioImport: AudioImport,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(ShellUi())
     val ui: StateFlow<ShellUi> = _ui.asStateFlow()
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
+    private val _importing = MutableStateFlow(false)
+    val importing: StateFlow<Boolean> = _importing.asStateFlow()
     val infoPending: StateFlow<Int?> = infoNotices.pendingId
+    val acceptedTerms: StateFlow<String?> = infoNotices.acceptedTerms
 
     init {
         AppLog.i(TAG, "screen enter ${Screen.LIST}")
@@ -71,6 +79,42 @@ class ShellViewModel @Inject constructor(
         }
     }
 
+    fun importShared(uri: Uri) {
+        if (_importing.value) return
+        viewModelScope.launch {
+            if (session.isBusy) {
+                toast("Сначала завершите запись")
+                return@launch
+            }
+            _importing.value = true
+            try {
+                when (val prepared = audioImport.prepare(uri)) {
+                    is AudioImport.Outcome.Ready -> {
+                        val id = repository.create(
+                            document = NoteDocument(text = prepared.text),
+                            audioPath = prepared.file.absolutePath,
+                        )
+                        if (prepared.text.isBlank()) {
+                            toast("Аудио сохранено, но модель не вернула текст")
+                        }
+                        openEditor(id)
+                    }
+                    AudioImport.Outcome.Busy -> {
+                        toast("Сначала завершите запись")
+                    }
+                    AudioImport.Outcome.Failed -> toast("Не удалось прочитать аудио")
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                AppLog.e(TAG, "import failed", error)
+                toast("Не удалось прочитать аудио")
+            } finally {
+                _importing.value = false
+            }
+        }
+    }
+
     fun toast(message: String) {
         _toast.value = message
     }
@@ -82,6 +126,11 @@ class ShellViewModel @Inject constructor(
     fun acceptInfo(id: Int) {
         infoNotices.markSeen(id, TermsOfUse.VERSION)
         AppLog.i(TAG, "info accepted id=$id terms=${TermsOfUse.VERSION}")
+    }
+
+    fun acceptTerms() {
+        infoNotices.acceptTerms(TermsOfUse.VERSION)
+        AppLog.i(TAG, "terms accepted ${TermsOfUse.VERSION}")
     }
 
     fun toggleRecording() {

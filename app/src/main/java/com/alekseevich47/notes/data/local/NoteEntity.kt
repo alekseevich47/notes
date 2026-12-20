@@ -14,4 +14,5 @@ data class NoteEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val seq: Int,
+    val aiBody: String? = null,
 )

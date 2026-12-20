@@ -4,13 +4,14 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import com.alekseevich47.notes.data.download.DownloadStatus
 import com.alekseevich47.notes.data.download.ModelCardState
 import com.alekseevich47.notes.data.download.ModelDownloadManager
 import com.alekseevich47.notes.data.download.ModelKind
 import com.alekseevich47.notes.data.secure.NotesPrefs
 import com.alekseevich47.notes.data.secure.PinHasher
+import com.alekseevich47.notes.stt.EngineDirector
+import com.alekseevich47.notes.stt.RecognitionTuning
+import com.alekseevich47.notes.stt.sanitized
 import com.alekseevich47.notes.data.secure.PinThrottle
 import com.alekseevich47.notes.data.secure.SecureSettingsStore
 import com.alekseevich47.notes.data.secure.ThemeStore
@@ -21,15 +22,9 @@ import com.alekseevich47.notes.service.OemPowerSettings
 import com.alekseevich47.notes.service.WarmupGate
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 
 @HiltViewModel
@@ -38,7 +33,10 @@ class SettingsViewModel @Inject constructor(
     private val settings: SecureSettingsStore,
     private val themeStore: ThemeStore,
     private val downloads: ModelDownloadManager,
+    private val engines: EngineDirector,
 ) : ViewModel() {
+    private val plainPrefs = NotesPrefs.open(context)
+    private val _tuning = MutableStateFlow(RecognitionTuning.read(plainPrefs))
     private val activityManager = context.getSystemService(ActivityManager::class.java)
     val warmupAvailable: Boolean = WarmupGate.available(
         lowRamDevice = activityManager?.isLowRamDevice == true,
@@ -49,25 +47,20 @@ class SettingsViewModel @Inject constructor(
     val models: StateFlow<List<ModelCardState>> = downloads.cards
     val modelEnabled: StateFlow<Map<ModelKind, Boolean>> = settings.modelEnabled
     val warmupOnBoot: StateFlow<Boolean> = settings.warmupOnBoot
-    val recognizer: StateFlow<String> = settings.recognizer
-    val toneUsable: StateFlow<Boolean> = combine(models, modelEnabled) { cards, enabled ->
-        toneReady(cards, enabled)
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        downloads.isInstalled(ModelKind.T_ONE) && settings.isModelEnabled(ModelKind.T_ONE),
-    )
+    val stack: StateFlow<String> = settings.recognizer
+    val tuning: StateFlow<RecognitionTuning.Values> = _tuning.asStateFlow()
+    val hasDeepSeekKey: StateFlow<Boolean> = settings.hasDeepSeekKey
+
+    fun saveDeepSeekKey(value: String) {
+        settings.setDeepSeekKey(value.trim())
+    }
+
+    fun clearDeepSeekKey() {
+        settings.setDeepSeekKey(null)
+    }
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            downloads.cards
-                .map { cards -> cards.firstOrNull { it.kind == ModelKind.T_ONE }?.status }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect {
-                    settings.normalizeRecognizer(toneUsableNow())
-                }
-        }
+        downloads.start(ModelKind.SILERO_VAD)
     }
 
     fun setTheme(mode: ThemeMode) {
@@ -93,44 +86,38 @@ class SettingsViewModel @Inject constructor(
         OemPowerSettings.open(context)
     }
 
-    fun setRecognizer(value: String) {
-        if (value == NotesPrefs.RECOGNIZER_TONE && !toneUsable.value) return
-        settings.setRecognizer(value)
-        AppLog.i(TAG, "recognizer ${settings.recognizer.value}")
+    fun setStack(value: String) {
+        val next = NotesPrefs.stackOf(value)
+        settings.setRecognizer(next)
+        AppLog.i(TAG, "stack $next")
+        downloads.start(ModelKind.SILERO_VAD)
+        engines.reload()
+    }
+
+    fun setTuning(values: RecognitionTuning.Values) {
+        val previous = _tuning.value
+        val next = values.sanitized()
+        RecognitionTuning.write(plainPrefs, next)
+        _tuning.value = next
+        RecognitionTuning.denoiseKind(next.denoise)?.let { downloads.start(it) }
+        val reloadEngine = previous.beamPaths != next.beamPaths || previous.hotwordScore != next.hotwordScore
+        if (reloadEngine) engines.reload()
     }
 
     fun startDownload(kind: ModelKind) = downloads.start(kind)
     fun pauseDownload(kind: ModelKind) = downloads.pause(kind)
-    fun stopDownload(kind: ModelKind) {
-        downloads.stop(kind)
-        if (kind == ModelKind.T_ONE) normalizeToneChoice()
-    }
+    fun stopDownload(kind: ModelKind) = downloads.stop(kind)
 
     fun setModelEnabled(kind: ModelKind, enabled: Boolean) {
         settings.setModelEnabled(kind, enabled)
         AppLog.i(TAG, if (enabled) "model enable $kind" else "model disable $kind")
-        if (kind == ModelKind.T_ONE) normalizeToneChoice()
+        engines.reload()
     }
 
     fun deleteModel(kind: ModelKind) {
         downloads.deleteInstalled(kind)
         settings.clearModelEnabled(kind)
-        if (kind == ModelKind.T_ONE) normalizeToneChoice()
-    }
-
-    private fun normalizeToneChoice() {
-        viewModelScope.launch(Dispatchers.IO) {
-            settings.normalizeRecognizer(toneUsableNow())
-        }
-    }
-
-    private fun toneUsableNow(): Boolean = toneReady(models.value, modelEnabled.value)
-
-    private fun toneReady(cards: List<ModelCardState>, enabled: Map<ModelKind, Boolean>): Boolean {
-        val installed = cards.any { card ->
-            card.kind == ModelKind.T_ONE && card.status == DownloadStatus.INSTALLED
-        }
-        return installed && enabled[ModelKind.T_ONE] != false
+        engines.reload()
     }
 
     /**

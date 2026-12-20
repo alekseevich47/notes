@@ -1,8 +1,12 @@
 package com.alekseevich47.notes.ui.notes
 
+import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.alekseevich47.notes.ai.AssistantResult
+import com.alekseevich47.notes.ai.NoteAssistant
+import com.alekseevich47.notes.data.reminders.ReminderRepository
 import com.alekseevich47.notes.data.repository.NotesRepository
 import com.alekseevich47.notes.data.secure.PinHasher
 import com.alekseevich47.notes.data.secure.PinThrottle
@@ -14,6 +18,7 @@ import com.alekseevich47.notes.domain.EditHistory
 import com.alekseevich47.notes.domain.EditKind
 import com.alekseevich47.notes.domain.EditSnapshot
 import com.alekseevich47.notes.domain.Note
+import com.alekseevich47.notes.domain.NoteActions
 import com.alekseevich47.notes.domain.NoteDocument
 import com.alekseevich47.notes.domain.NoteDocuments
 import com.alekseevich47.notes.domain.NoteListItem
@@ -21,6 +26,7 @@ import com.alekseevich47.notes.domain.NoteTable
 import com.alekseevich47.notes.domain.TextMark
 import com.alekseevich47.notes.player.NotePlayer
 import com.alekseevich47.notes.player.PlayerUi
+import com.alekseevich47.notes.stt.AudioImport
 import com.alekseevich47.notes.ui.components.DayRange
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -39,6 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import javax.inject.Inject
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -83,6 +90,9 @@ class NotesViewModel @Inject constructor(
 class EditorViewModel @Inject constructor(
     private val repository: NotesRepository,
     private val settings: SecureSettingsStore,
+    private val audioImport: AudioImport,
+    private val assistant: NoteAssistant,
+    private val reminders: ReminderRepository,
     val player: NotePlayer,
 ) : ViewModel() {
     private val _note = MutableStateFlow<Note?>(null)
@@ -112,6 +122,160 @@ class EditorViewModel @Inject constructor(
     private val _canRedo = MutableStateFlow(false)
     val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
     val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
+    private val _importing = MutableStateFlow(false)
+    val importing: StateFlow<Boolean> = _importing.asStateFlow()
+    private val _aiBusy = MutableStateFlow(false)
+    val aiBusy: StateFlow<Boolean> = _aiBusy.asStateFlow()
+    private val _proposal = MutableStateFlow<NoteActions?>(null)
+    val proposal: StateFlow<NoteActions?> = _proposal.asStateFlow()
+    private val _aiPrompt = MutableStateFlow<AiPrompt?>(null)
+    val aiPrompt: StateFlow<AiPrompt?> = _aiPrompt.asStateFlow()
+    private val _aiMessage = MutableStateFlow<String?>(null)
+    val aiMessage: StateFlow<String?> = _aiMessage.asStateFlow()
+
+    enum class AiPrompt { KEY, CONSENT }
+
+    fun askAi() {
+        if (_aiBusy.value || _unreadable.value) return
+        if (_note.value == null) return
+        if (settings.deepSeekKey().isNullOrBlank()) {
+            _aiPrompt.value = AiPrompt.KEY
+            return
+        }
+        if (!settings.aiConsent.value) {
+            _aiPrompt.value = AiPrompt.CONSENT
+            return
+        }
+        runAi()
+    }
+
+    fun dismissAiPrompt() {
+        _aiPrompt.value = null
+    }
+
+    fun submitAiPrompt(key: String?) {
+        if (_aiPrompt.value == AiPrompt.KEY) {
+            val entered = key?.trim().orEmpty()
+            if (entered.length < 10) {
+                _aiMessage.value = "Введите ключ DeepSeek"
+                return
+            }
+            settings.setDeepSeekKey(entered)
+        }
+        settings.setAiConsent(true)
+        _aiPrompt.value = null
+        runAi()
+    }
+
+    fun dismissProposal() {
+        _proposal.value = null
+    }
+
+    fun applyProposal() {
+        val note = _note.value ?: return
+        val actions = _proposal.value ?: return
+        val view = actions.toView()
+        _note.value = note.copy(ai = view)
+        _proposal.value = null
+        viewModelScope.launch {
+            repository.saveAi(note.id, view)
+            reminders.replaceGenerated(
+                note.id,
+                actions.reminders.map { it.text to it.at.toEpochMilli() },
+            )
+        }
+    }
+
+    fun setTodoDone(id: String, done: Boolean) {
+        val note = _note.value ?: return
+        val ai = note.ai ?: return
+        saveAi(ai.copy(todos = ai.todos.map { item -> if (item.id == id) item.copy(done = done) else item }))
+    }
+
+    fun saveAi(view: com.alekseevich47.notes.domain.NoteAiView) {
+        val note = _note.value ?: return
+        _note.value = note.copy(ai = view)
+        viewModelScope.launch { repository.saveAi(note.id, view) }
+    }
+
+    fun consumeAiMessage() {
+        _aiMessage.value = null
+    }
+
+    private fun runAi() {
+        val note = _note.value ?: return
+        val key = settings.deepSeekKey()
+        if (key.isNullOrBlank()) {
+            _aiPrompt.value = AiPrompt.KEY
+            return
+        }
+        val text = (note.title + "\n" + NoteDocuments.plainText(note.document)).trim()
+        if (NoteDocuments.plainText(note.document).isBlank()) {
+            _aiMessage.value = "В заметке нет текста"
+            return
+        }
+        _aiBusy.value = true
+        viewModelScope.launch {
+            try {
+                val zone = ZoneId.systemDefault()
+                when (val result = assistant.propose(text, zone, ZonedDateTime.now(zone), key)) {
+                    is AssistantResult.Ok -> {
+                        if (result.actions.isEmpty()) {
+                            _aiMessage.value = "В заметке не нашлось напоминаний, дел и таблиц"
+                        } else {
+                            _proposal.value = result.actions
+                        }
+                    }
+                    is AssistantResult.Failed -> _aiMessage.value = result.message
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                AppLog.e("Editor", "ai failed", error)
+                _aiMessage.value = "Не удалось обработать заметку"
+            } finally {
+                _aiBusy.value = false
+            }
+        }
+    }
+
+    fun importAudio(uri: Uri, onMessage: (String) -> Unit) {
+        if (_importing.value || _unreadable.value) return
+        val id = boundId
+        val current = _note.value
+        if (id <= 0 || current?.id != id || current.audioPath != null) return
+        _importing.value = true
+        viewModelScope.launch {
+            try {
+                when (val prepared = audioImport.prepare(uri)) {
+                    is AudioImport.Outcome.Ready -> {
+                        val note = _note.value
+                        if (boundId != id || note?.id != id || note.audioPath != null) {
+                            prepared.file.delete()
+                            return@launch
+                        }
+                        rememberEdit(note, EditKind.STRUCTURE, "", null)
+                        _note.value = note.copy(
+                            document = NoteDocuments.withTranscript(note.document, prepared.text),
+                            audioPath = prepared.file.absolutePath,
+                            updatedAt = System.currentTimeMillis(),
+                        )
+                        scheduleSave()
+                        if (prepared.text.isBlank()) onMessage("Аудио добавлено, но модель не вернула текст")
+                    }
+                    AudioImport.Outcome.Busy -> onMessage("Сначала завершите запись")
+                    AudioImport.Outcome.Failed -> onMessage("Не удалось прочитать аудио")
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                AppLog.e("Editor", "import failed", error)
+                onMessage("Не удалось прочитать аудио")
+            } finally {
+                _importing.value = false
+            }
+        }
+    }
 
     fun bind(id: Long) {
         // Activity-scoped: leaving and opening the same note must ask for the PIN again.
@@ -407,6 +571,7 @@ class EditorViewModel @Inject constructor(
 
     private fun isPristine(snapshot: Note): Boolean {
         if (snapshot.audioPath != null) return false
+        if (snapshot.ai != null) return false
         if (snapshot.title != "Заметка #${snapshot.seq}") return false
         val blocks = NoteDocuments.flow(snapshot.document)
         val noTables = blocks.none { it.kind == BlockKind.TABLE }

@@ -24,8 +24,9 @@ class EditorGestureCallbacks {
 }
 
 /**
- * Initial-pass gestures. Events are not consumed: Compose still places the
- * caret and selects a word on long press.
+ * Initial-pass gestures. Single taps pass through so the text field focuses and
+ * places a caret immediately. The second tap of a double-tap is consumed so the
+ * field does not select the word a second time.
  */
 @Composable
 internal fun Modifier.editorTapGestures(callbacks: EditorGestureCallbacks): Modifier {
@@ -42,6 +43,17 @@ internal fun Modifier.editorTapGestures(callbacks: EditorGestureCallbacks): Modi
             val gapLimit = viewConfiguration.doubleTapTimeoutMillis
             val origin = down.position
             val started = down.uptimeMillis
+            val secondTap = hasShortTap && TapClassifier.isDoubleTap(
+                previousUp = previousUp,
+                nextDown = started,
+                previousX = previousX,
+                previousY = previousY,
+                nextX = origin.x,
+                nextY = origin.y,
+                gapLimit = gapLimit,
+                reach = slop * 2f,
+            )
+            if (secondTap) down.consume()
             var releasedAt: Offset? = null
             var releasedUptime = 0L
             var moved = false
@@ -50,6 +62,7 @@ internal fun Modifier.editorTapGestures(callbacks: EditorGestureCallbacks): Modi
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
                     if (!change.pressed) {
+                        if (secondTap) change.consume()
                         releasedAt = change.position
                         releasedUptime = change.uptimeMillis
                         return@withTimeoutOrNull true
@@ -68,19 +81,7 @@ internal fun Modifier.editorTapGestures(callbacks: EditorGestureCallbacks): Modi
             if (finished == true && up != null && TapClassifier.countsAsShortTap(true, !moved)) {
                 val callbacksNow = current.value
                 callbacksNow.onTapUp(up)
-                if (
-                    hasShortTap &&
-                    TapClassifier.isDoubleTap(
-                        previousUp = previousUp,
-                        nextDown = started,
-                        previousX = previousX,
-                        previousY = previousY,
-                        nextX = up.x,
-                        nextY = up.y,
-                        gapLimit = gapLimit,
-                        reach = slop * 2f,
-                    )
-                ) {
+                if (secondTap) {
                     callbacksNow.onDoubleTap(up)
                     hasShortTap = false
                 } else {

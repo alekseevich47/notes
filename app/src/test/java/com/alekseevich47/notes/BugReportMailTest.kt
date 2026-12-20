@@ -12,8 +12,8 @@ import org.junit.Test
 
 class BugReportMailTest {
     private val info = BugReportInfo(
-        versionName = "1.0.6",
-        versionCode = 7,
+        versionName = "1.1.6",
+        versionCode = 14,
         buildType = "debug",
         release = "14",
         sdk = 34,
@@ -35,7 +35,7 @@ class BugReportMailTest {
             Текст заметки не открылся сам
 
             —
-            Заметки 1.0.6 (7), debug
+            Заметки 1.1.6 (14), debug
             Android 14 (API 34), Google Pixel
             """.trimIndent(),
             body,
@@ -124,12 +124,12 @@ class BugReportMailTest {
     @Test
     fun subjectNamesTheVersion() {
         assertEquals(
-            "Заметки 1.0.6: сообщение об ошибке",
-            BugReportMail.subject("1.0.6"),
+            "Заметки 1.1.6: сообщение об ошибке",
+            BugReportMail.subject("1.1.6"),
         )
         assertEquals(
-            "Заметки 1.0.6-debug: сообщение об ошибке",
-            BugReportMail.subject("1.0.6-debug"),
+            "Заметки 1.1.6-debug: сообщение об ошибке",
+            BugReportMail.subject("1.1.6-debug"),
         )
     }
 

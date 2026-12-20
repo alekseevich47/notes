@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.alekseevich47.notes.data.local.NoteDao
 import com.alekseevich47.notes.data.local.NotesDatabase
+import com.alekseevich47.notes.data.local.ReminderDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -23,12 +24,15 @@ object AppModule {
     @Singleton
     fun database(@ApplicationContext context: Context): NotesDatabase {
         return Room.databaseBuilder(context, NotesDatabase::class.java, "notes.db")
-            .addMigrations(NotesDatabase.MIGRATION_1_2)
+            .addMigrations(NotesDatabase.MIGRATION_1_2, NotesDatabase.MIGRATION_2_3)
             .build()
     }
 
     @Provides
     fun noteDao(database: NotesDatabase): NoteDao = database.notes()
+
+    @Provides
+    fun reminderDao(database: NotesDatabase): ReminderDao = database.reminders()
 
     @Provides
     @Singleton

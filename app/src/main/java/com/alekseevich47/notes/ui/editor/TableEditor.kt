@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
-import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CallMerge
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -92,7 +91,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -122,7 +120,6 @@ import com.alekseevich47.notes.ui.theme.NotesFont
 import com.alekseevich47.notes.ui.components.LinkDialog
 import com.alekseevich47.notes.ui.theme.NotesPurple
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
@@ -872,16 +869,13 @@ private fun TableCellEditor(
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var textCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var menuOverflow by remember { mutableStateOf(false) }
-    var caretHold by remember { mutableStateOf(false) }
     var linkDraft by remember { mutableStateOf<TextRange?>(null) }
     val scope = rememberCoroutineScope()
     val menuState = remember { SelectionMenuState(scope) }
     val gestures = remember { EditorGestureCallbacks() }
-    val caretHoldJob = remember { object { var job: Job? = null } }
     val focusRequester = remember { FocusRequester() }
     val view = LocalView.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val tapWait = LocalViewConfiguration.current.doubleTapTimeoutMillis.coerceAtMost(260L)
     val clipboard = LocalClipboardManager.current
     val platformClipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
     val platformToolbar = LocalTextToolbar.current
@@ -1028,44 +1022,32 @@ private fun TableCellEditor(
         }
         toolbar.dismissQuietly()
     }
-    fun holdCaret() {
-        caretHold = true
-        caretHoldJob.job?.cancel()
-        caretHoldJob.job = scope.launch {
-            delay(tapWait)
-            caretHold = false
-        }
-    }
+    val tapFollowUp = remember { object { var job: Job? = null } }
     gestures.onTapUp = {
-        if (field.selection.collapsed) holdCaret()
-        scope.launch {
+        tapFollowUp.job?.cancel()
+        tapFollowUp.job = scope.launch {
             withFrameNanos { }
             if (focused) formats.caretToken++
         }
     }
     gestures.onDoubleTap = doubleTap@{ pos ->
-        caretHoldJob.job?.cancel()
-        caretHold = true
-        val result = layout
-        val range = result?.let { WordBounds.at(field.text, it.getOffsetForPosition(pos)) }
-        if (result == null || range == null) {
-            caretHold = false
-            return@doubleTap
-        }
+        tapFollowUp.job?.cancel()
+        val result = layout ?: return@doubleTap
+        val range = WordBounds.at(field.text, result.getOffsetForPosition(pos)) ?: return@doubleTap
         if (!hiddenUnlocked && HiddenText.cursorInside(marks, range.start, range.end)) {
             onRequestUnlock()
-            caretHold = false
             return@doubleTap
         }
-        scope.launch {
-            withFrameNanos { }
+        val selected = selectEditableText(view, field.text, range.start, range.end)
+        if (!selected) {
             val old = field.selection
-            field = field.copy(selection = range)
-            menuOverflow = false
-            toolbar.markSelectionShown()
-            menuState.onSelectionChanged(old, range)
-            caretHold = false
+            if (old != range) {
+                field = field.copy(selection = range)
+                menuState.onSelectionChanged(old, range)
+            }
         }
+        menuOverflow = false
+        toolbar.markSelectionShown()
     }
     gestures.onLongPress = longPress@{ pos ->
         val result = layout ?: return@longPress
@@ -1130,17 +1112,9 @@ private fun TableCellEditor(
     ) {
         val monoPlate = MaterialTheme.colorScheme.surfaceVariant
         val selectionColors = LocalTextSelectionColors.current
-        val shownColors = if (caretHold) {
-            TextSelectionColors(
-                handleColor = Color.Transparent,
-                backgroundColor = selectionColors.backgroundColor,
-            )
-        } else {
-            selectionColors
-        }
         CompositionLocalProvider(
             LocalTextToolbar provides toolbar,
-            LocalTextSelectionColors provides shownColors,
+            LocalTextSelectionColors provides selectionColors,
         ) {
             BasicTextField(
                 value = field,
@@ -1164,7 +1138,9 @@ private fun TableCellEditor(
                     )
                     .editorTapGestures(gestures),
                 textStyle = cellStyle,
-                cursorBrush = SolidColor(if (caretHold) Color.Transparent else NotesPurple),
+                cursorBrush = SolidColor(
+                    if (!field.selection.collapsed) Color.Transparent else NotesPurple,
+                ),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
                     autoCorrectEnabled = true,

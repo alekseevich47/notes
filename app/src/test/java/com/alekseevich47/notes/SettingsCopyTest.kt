@@ -30,8 +30,8 @@ class SettingsCopyTest {
 
     @Test
     fun versionLabelStripsTheDebugSuffix() {
-        assertEquals("Заметки 1.0.5", SettingsCopy.versionLabel("1.0.5-debug"))
-        assertEquals("Заметки 1.0.5", SettingsCopy.versionLabel("1.0.5"))
+        assertEquals("Заметки 1.1.0", SettingsCopy.versionLabel("1.1.0-debug"))
+        assertEquals("Заметки 1.1.0", SettingsCopy.versionLabel("1.1.0"))
     }
 
     @Test
@@ -44,13 +44,8 @@ class SettingsCopyTest {
         assertTrue(subtitle.contains("ограничения батареи"))
         assertTrue(subtitle.contains("обратитесь в поддержку"))
         assertFalse(subtitle.contains("  "))
-        assertEquals("Распознавание", SettingsCopy.RECOGNIZER_TITLE)
-        assertEquals(
-            "Не на всех смартфонах корректно работает \"системное распознавание\". Рекомендуем использовать T-one, предварительно скачав его по кнопке ниже.",
-            SettingsCopy.RECOGNIZER_HINT,
-        )
-        assertEquals("T-one", SettingsCopy.RECOGNIZER_TONE)
-        assertEquals("Системное", SettingsCopy.RECOGNIZER_SYSTEM)
+        assertEquals("GigaAM v3", SettingsCopy.STACK_V3)
+        assertEquals("GigaAM v4", SettingsCopy.STACK_V4)
         assertEquals("Финальная обработка текста.", ModelKind.GIGA_AM.detail)
         assertEquals("Заметки готовы к записи", WarmupNotice.TEXT)
     }

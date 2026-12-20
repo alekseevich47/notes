@@ -2,15 +2,28 @@ package com.alekseevich47.notes.ui
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import com.alekseevich47.notes.ui.theme.NotesFont
+import com.alekseevich47.notes.ui.theme.NotesPurple
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -43,6 +56,9 @@ import com.alekseevich47.notes.service.PlaybackService
 import com.alekseevich47.notes.ui.legal.InfoDialog
 import com.alekseevich47.notes.ui.legal.InfoNotices
 import com.alekseevich47.notes.ui.legal.TermsDialog
+import com.alekseevich47.notes.ui.legal.TermsOfUse
+import com.alekseevich47.notes.ui.legal.TermsUpdateDialog
+import com.alekseevich47.notes.ui.reminders.RemindersViewModel
 import com.alekseevich47.notes.ui.notes.EditorScreen
 import com.alekseevich47.notes.ui.notes.EditorViewModel
 import com.alekseevich47.notes.ui.notes.NotesListScreen
@@ -53,8 +69,10 @@ import com.alekseevich47.notes.ui.settings.SettingsScreen
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import androidx.compose.runtime.CompositionLocalProvider
+import com.alekseevich47.notes.ui.components.LocalAppBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -65,14 +83,20 @@ fun NotesRoot(
     onMicPromptConsumed: () -> Unit,
     openRecording: Boolean = false,
     onOpenRecordingConsumed: () -> Unit = {},
+    pendingAudio: Uri? = null,
+    pendingAudioToken: Int = 0,
+    onPendingAudioConsumed: () -> Unit = {},
     shell: ShellViewModel = hiltViewModel(),
     notesVm: NotesViewModel = hiltViewModel(),
     editorVm: EditorViewModel = hiltViewModel(),
 ) {
     val ui by shell.ui.collectAsStateWithLifecycle()
+    val noteChoices by notesVm.notes.collectAsStateWithLifecycle()
     val phase by shell.session.phase.collectAsStateWithLifecycle()
     val lastNote by shell.session.lastNoteId.collectAsStateWithLifecycle()
     val toast by shell.toast.collectAsStateWithLifecycle()
+    val importing by shell.importing.collectAsStateWithLifecycle()
+    val acceptedTerms by shell.acceptedTerms.collectAsStateWithLifecycle()
     // Playback drives the sticky player, which sits outside the list.
     val playback by editorVm.playerUi.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -81,7 +105,11 @@ fun NotesRoot(
     val showSticky = ui.screen != Screen.EDITOR && playback.engaged && playback.noteId != null
     val insetTarget = if (showSticky) with(density) { stickyPx.toDp() } + 8.dp else 0.dp
     val listInset by animateDpAsState(insetTarget, tween(240), label = "sticky-inset")
-    val hazeState = remember { HazeState() }
+    val screenBackground = MaterialTheme.colorScheme.background
+    val backdrop = rememberLayerBackdrop {
+        drawRect(screenBackground)
+        drawContent()
+    }
     var openedDone by remember { mutableStateOf<Long?>(null) }
     var explainPermissions by remember { mutableStateOf(false) }
     val micDenied = stringResource(R.string.permission_mic_denied)
@@ -114,6 +142,11 @@ fun NotesRoot(
             onMicPromptConsumed()
         }
     }
+    LaunchedEffect(pendingAudioToken) {
+        val uri = pendingAudio ?: return@LaunchedEffect
+        shell.importShared(uri)
+        onPendingAudioConsumed()
+    }
     LaunchedEffect(openRecording) {
         if (!openRecording) return@LaunchedEffect
         val live = shell.session.phase.value == MicPhase.RECORDING ||
@@ -129,11 +162,8 @@ fun NotesRoot(
         }
     }
 
-    BackHandler(enabled = ui.screen == Screen.EDITOR || phase == MicPhase.RECORDING || phase == MicPhase.PROCESSING) {
-        when {
-            phase == MicPhase.RECORDING -> shell.toggleRecording()
-            ui.screen == Screen.EDITOR -> editorVm.close { shell.showList() }
-        }
+    BackHandler(enabled = phase == MicPhase.RECORDING || phase == MicPhase.PROCESSING) {
+        if (phase == MicPhase.RECORDING) shell.toggleRecording()
     }
 
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
@@ -143,28 +173,29 @@ fun NotesRoot(
                     key(id) {
                         EditorScreen(
                             noteId = id,
+                            notes = noteChoices,
                             onBack = {
                                 shell.showList()
                             },
+                            onOpenNote = shell::openEditor,
                             onToast = shell::toast,
                         )
                     }
                 }
             } else {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .hazeSource(state = hazeState),
-                ) {
+                CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
+                Box(Modifier.fillMaxSize()) {
                     if (ui.screen == Screen.SETTINGS) {
                         SettingsScreen(
                             onToast = shell::toast,
-                            modifier = Modifier.statusBarsPadding(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .layerBackdrop(backdrop)
+                                .statusBarsPadding(),
                         )
                     } else {
                         NotesListPage(
                             notesVm = notesVm,
-                            hazeState = hazeState,
                             playingNoteId = playback.noteId,
                             onOpen = shell::openEditor,
                             onCreate = shell::createManual,
@@ -172,6 +203,7 @@ fun NotesRoot(
                             modifier = Modifier.statusBarsPadding(),
                         )
                     }
+                }
                 }
             }
             val recording = phase == MicPhase.RECORDING || phase == MicPhase.PROCESSING
@@ -184,6 +216,7 @@ fun NotesRoot(
                 )
             }
             if (showSticky) {
+                CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
                 StickyPlayer(
                     state = playback,
                     onToggle = {
@@ -203,10 +236,11 @@ fun NotesRoot(
                         .padding(bottom = 104.dp)
                         .onSizeChanged { stickyPx = it.height },
                 )
+                }
             }
             if (ui.screen != Screen.EDITOR) {
+                CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
                 GlassBottomBar(
-                    hazeState = hazeState,
                     tab = if (ui.screen == Screen.SETTINGS) ShellTab.SETTINGS else ShellTab.NOTES,
                     phase = phase,
                     level = shell.session.level,
@@ -228,6 +262,7 @@ fun NotesRoot(
                     },
                     modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
                 )
+                }
             }
             ToastHost(message = toast, onDismiss = shell::dismissToast)
             if (explainPermissions) {
@@ -243,6 +278,41 @@ fun NotesRoot(
                 )
             }
             InfoNoticeOverlay(shell)
+            val termsStale = !acceptedTerms.isNullOrBlank() && acceptedTerms != TermsOfUse.VERSION
+            var showUpdatedTerms by remember { mutableStateOf(false) }
+            if (termsStale) {
+                TermsUpdateDialog(
+                    onOpenTerms = { showUpdatedTerms = true },
+                    onAccept = shell::acceptTerms,
+                )
+            }
+            if (showUpdatedTerms) {
+                TermsDialog(onClose = { showUpdatedTerms = false })
+            }
+            if (importing) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 28.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CircularProgressIndicator(color = NotesPurple)
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "Расшифровка аудио…",
+                            fontFamily = NotesFont,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -276,7 +346,6 @@ private fun InfoNoticeOverlay(shell: ShellViewModel) {
 @Composable
 private fun NotesListPage(
     notesVm: NotesViewModel,
-    hazeState: HazeState,
     playingNoteId: Long?,
     onOpen: (Long) -> Unit,
     onCreate: () -> Unit,
@@ -292,7 +361,6 @@ private fun NotesListPage(
         notes = notes,
         query = query,
         range = range,
-        hazeState = hazeState,
         onQuery = notesVm::setQuery,
         onCalendar = { showCalendar = true },
         onClearRange = { notesVm.setRange(null) },
@@ -310,8 +378,11 @@ private fun NotesListPage(
         modifier = modifier,
     )
     if (showCalendar) {
+        val remindersVm: RemindersViewModel = hiltViewModel()
+        val reminders by remindersVm.items.collectAsStateWithLifecycle()
         DateRangeModal(
             initial = range,
+            reminders = reminders,
             onConfirm = {
                 notesVm.setRange(it)
                 showCalendar = false
@@ -321,6 +392,13 @@ private fun NotesListPage(
                 showCalendar = false
             },
             onDismiss = { showCalendar = false },
+            onAdd = remindersVm::add,
+            onUpdate = remindersVm::update,
+            onDelete = remindersVm::delete,
+            onOpenNote = { id ->
+                showCalendar = false
+                onOpen(id)
+            },
         )
     }
 }

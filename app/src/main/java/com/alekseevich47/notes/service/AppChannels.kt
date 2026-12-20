@@ -15,6 +15,7 @@ object AppChannels {
     const val READY = "notes_ready"
     const val PLAYBACK = "notes_playback"
     const val WARMUP = "notes_warmup"
+    const val REMINDERS = "notes_reminders"
 
     fun ensure(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -60,6 +61,15 @@ object AppChannels {
                 setShowBadge(false)
                 enableVibration(false)
                 setSound(null, null)
+            },
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                REMINDERS,
+                context.getString(R.string.channel_reminders),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.channel_reminders_desc)
             },
         )
     }

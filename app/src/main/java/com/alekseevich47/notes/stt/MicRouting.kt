@@ -1,23 +1,18 @@
 package com.alekseevich47.notes.stt
 
+import com.alekseevich47.notes.data.secure.NotesPrefs
+
 /**
  * Where live text comes from while AudioRecord is writing the WAV.
  *
- * T-one reads the same PCM buffer as the file, so the microphone stays with
- * one client. SpeechRecognizer opens a second capture. On some OEMs (Tecno /
- * HiOS and a few others) that client takes the mic exclusively and AudioRecord
- * then returns errors or silence. When T-one is actually loaded we never start
- * SpeechRecognizer. Without it, AudioRecord starts first and SpeechRecognizer
- * is attached only after samples are flowing — and dropped again if it steals
- * the mic, so the WAV still finishes.
- *
- * [LiveMode.TONE_COLD] is the exception: warmup is off, so T-one is not loaded
- * and SpeechRecognizer is not started either. The live line stays
- * [MicRouting.COLD_TONE_TEXT].
+ * Both stacks use T-one on the same PCM buffer as the file, so the microphone
+ * stays with one client. v4 still finalizes the WAV with GigaAM v4.
+ * There is no system recognizer: a second capture client was taking the mic
+ * on some phones and leaving the WAV silent.
  */
 enum class LiveTranscriptRoute {
     TONE_ON_RECORD,
-    PLATFORM_AFTER_RECORD,
+    FILE_ONLY,
 }
 
 /** Whether T-one may be constructed. Missing and disabled models never block the mic. */
@@ -29,28 +24,24 @@ enum class ToneStartup {
 /**
  * Live-text policy for one recording.
  *
- * [SYSTEM] uses SpeechRecognizer and never loads T-one.
- * [TONE_WARM] borrows the warmup recognizer when the service holds one, and
- * otherwise loads T-one the way a recording did before the switch existed.
- * [TONE_COLD] keeps the WAV and shows [MicRouting.COLD_TONE_TEXT] without
- * loading T-one or appending speech to that sentence.
+ * [GIGA_V4] is unused for live text: v4 finalizes the file, T-one streams.
+ * [TONE_WARM] borrows or loads T-one.
+ * [TONE_COLD] keeps the WAV and shows [MicRouting.COLD_TONE_TEXT].
  */
 enum class LiveMode {
-    SYSTEM,
+    GIGA_V4,
     TONE_WARM,
     TONE_COLD,
 }
 
 object MicRouting {
     const val COLD_TONE_TEXT =
-        "Чтобы видеть текст во время записи, включите в настройках автозагрузку моделей или системное распознавание."
+        "Чтобы видеть текст во время записи, включите в настройках автозагрузку моделей."
 
-    fun liveMode(recognizer: String, warmupOnBoot: Boolean): LiveMode {
-        return when {
-            recognizer == "system" -> LiveMode.SYSTEM
-            warmupOnBoot -> LiveMode.TONE_WARM
-            else -> LiveMode.TONE_COLD
-        }
+    fun liveMode(stack: String, warmupOnBoot: Boolean): LiveMode {
+        val active = NotesPrefs.stackOf(stack)
+        val streamsWithTone = active == NotesPrefs.STACK_V3 || active == NotesPrefs.STACK_V4
+        return if (streamsWithTone && warmupOnBoot) LiveMode.TONE_WARM else LiveMode.TONE_COLD
     }
 
     /** Cold T-one never grows with recognized speech. Other modes pass the text through. */
@@ -59,11 +50,7 @@ object MicRouting {
     }
 
     fun route(toneReady: Boolean): LiveTranscriptRoute {
-        return if (toneReady) {
-            LiveTranscriptRoute.TONE_ON_RECORD
-        } else {
-            LiveTranscriptRoute.PLATFORM_AFTER_RECORD
-        }
+        return if (toneReady) LiveTranscriptRoute.TONE_ON_RECORD else LiveTranscriptRoute.FILE_ONLY
     }
 
     fun toneStartup(installed: Boolean, enabled: Boolean): ToneStartup {

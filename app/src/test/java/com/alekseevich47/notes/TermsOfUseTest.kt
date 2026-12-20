@@ -8,8 +8,8 @@ import org.junit.Test
 class TermsOfUseTest {
     @Test
     fun sectionsArePresentAndNameTheRequiredFacts() {
-        assertEquals("1.0", TermsOfUse.VERSION)
-        assertEquals("Редакция 1.0 от 23 ноября 2026 г.", TermsOfUse.EDITION)
+        assertEquals("1.1", TermsOfUse.VERSION)
+        assertEquals("Редакция 1.1 от 19 декабря 2026 г.", TermsOfUse.EDITION)
         assertTrue(TermsOfUse.sections.isNotEmpty())
         TermsOfUse.sections.forEach { section ->
             assertTrue(section.title.isNotBlank())
@@ -24,8 +24,10 @@ class TermsOfUseTest {
         assertTrue(text.contains("152-ФЗ"))
         assertTrue(text.contains("loomixx.dev@yandex.ru"))
         assertTrue(text.contains("Hugging Face"))
-        assertTrue(text.contains("«Системное»"))
+        assertTrue(text.contains("GigaAM v4"))
         assertTrue(text.contains("@alekseevich47"))
         assertTrue(text.contains("статьями 23 и 24"))
+        assertTrue(text.contains("DeepSeek"))
+        assertTrue(text.contains("согласие"))
     }
 }

@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Column
@@ -30,8 +29,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alekseevich47.notes.player.PlaybackSnapshot
 import com.alekseevich47.notes.player.PlayerUi
+import com.alekseevich47.notes.ui.components.liquidGlass
 import com.alekseevich47.notes.ui.theme.NotesFont
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -130,9 +128,7 @@ fun StickyPlayer(
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
             .graphicsLayer { translationX = translation }
-            .shadow(6.dp, shape)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
+            .liquidGlass(shape)
             .onGloballyPositioned { playerCoords = it }
             .pointerInput(settling) {
                 if (settling) return@pointerInput

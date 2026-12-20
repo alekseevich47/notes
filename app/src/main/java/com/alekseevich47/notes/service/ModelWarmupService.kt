@@ -13,15 +13,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.alekseevich47.notes.MainActivity
 import com.alekseevich47.notes.R
-import com.alekseevich47.notes.data.download.ModelDownloadManager
-import com.alekseevich47.notes.data.download.ModelKind
 import com.alekseevich47.notes.data.secure.NotesPrefs
 import com.alekseevich47.notes.log.AppLog
-import com.alekseevich47.notes.stt.SherpaEngines
-import com.alekseevich47.notes.stt.SherpaLoadLock
+import com.alekseevich47.notes.stt.EngineDirector
 import com.alekseevich47.notes.stt.WarmEngines
-import com.k2fsa.sherpa.onnx.OfflineRecognizer
-import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -30,7 +25,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 /**
@@ -41,7 +35,7 @@ import javax.inject.Inject
  */
 @AndroidEntryPoint
 class ModelWarmupService : Service() {
-    @Inject lateinit var models: ModelDownloadManager
+    @Inject lateinit var director: EngineDirector
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var epoch: Int = WarmLifetime.NONE
@@ -64,10 +58,9 @@ class ModelWarmupService : Service() {
         val warmJob = job
         val nothingLoaded = !WarmEngines.toneReady() && !WarmEngines.gigaReady()
         if (warmJob?.isActive != true && (warmJob == null || nothingLoaded)) {
-            val ticket = lifetime.open()
-            epoch = ticket
+            epoch = lifetime.open()
             job = scope.launch {
-                runCatching { warm(ticket) }
+                runCatching { director.reloadIfEmpty() }
                     .onFailure { error ->
                         if (error is CancellationException) throw error
                         AppLog.e(TAG, "warmup failed", error)
@@ -85,7 +78,7 @@ class ModelWarmupService : Service() {
     }
 
     override fun onDestroy() {
-        lifetime.close(epoch) { WarmEngines.retireAll() }
+        lifetime.close(epoch) { director.abandon() }
         scope.cancel()
         super.onDestroy()
     }
@@ -99,39 +92,8 @@ class ModelWarmupService : Service() {
         onTimeout(startId)
     }
 
-    private suspend fun warm(ticket: Int) {
-        var tone: OnlineRecognizer? = null
-        var giga: OfflineRecognizer? = null
-        try {
-            SherpaLoadLock.mutex.withLock {
-                tone = if (models.isInstalled(ModelKind.T_ONE)) {
-                    SherpaEngines.onlineTone(models.directory(ModelKind.T_ONE))
-                } else {
-                    null
-                }
-                giga = if (models.isInstalled(ModelKind.GIGA_AM)) {
-                    SherpaEngines.offlineGiga(models.directory(ModelKind.GIGA_AM))
-                } else {
-                    null
-                }
-            }
-            tone?.let { created ->
-                tone = null
-                lifetime.publish(ticket, created, { WarmEngines.offerTone(it) }, OnlineRecognizer::release)
-            }
-            giga?.let { created ->
-                giga = null
-                lifetime.publish(ticket, created, { WarmEngines.offerGiga(it) }, OfflineRecognizer::release)
-            }
-            AppLog.i(TAG, "ready tone=${WarmEngines.toneReady()} giga=${WarmEngines.gigaReady()}")
-        } finally {
-            runCatching { tone?.release() }
-            runCatching { giga?.release() }
-        }
-    }
-
     private fun stopWarm() {
-        lifetime.close(epoch) { WarmEngines.retireAll() }
+        lifetime.close(epoch) { director.abandon() }
         job?.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

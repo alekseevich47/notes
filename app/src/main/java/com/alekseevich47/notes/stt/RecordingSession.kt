@@ -13,13 +13,13 @@ import com.alekseevich47.notes.data.download.ModelDownloadManager
 import com.alekseevich47.notes.data.download.ModelKind
 import com.alekseevich47.notes.data.repository.NotesRepository
 import com.alekseevich47.notes.data.secure.NotesPrefs
-import com.alekseevich47.notes.data.secure.RecognizerChoice
 import com.alekseevich47.notes.data.secure.SecureSettingsStore
 import com.alekseevich47.notes.domain.MicPhase
 import com.alekseevich47.notes.domain.NoteDocument
 import com.alekseevich47.notes.log.AppLog
 import com.alekseevich47.notes.service.ModelWarmupService
 import com.alekseevich47.notes.ui.widgets.WidgetUpdater
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineStream
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -107,25 +107,19 @@ class RecordingSession @Inject constructor(
             }
             val file = File(recordingsDir, "note-${System.currentTimeMillis()}.wav")
             audioBase = file.name
-            val openPlatform = {
-                PlatformTranscriber(
-                    context = context,
-                    onText = { value ->
-                        _text.value = value
-                        pushWidgets()
-                    },
-                    onHardError = { message -> _messages.tryEmit(message) },
-                )
-            }
+            val stack = NotesPrefs.stackOf(settings.recognizer.value)
+            val tuning = RecognitionTuning.read(NotesPrefs.open(context))
             var toneSlot: ModelLoadSlot<OnlineRecognizer>? = null
             var toneLoad: Job? = null
-            var platform: PlatformTranscriber? = null
+            var gigaSlot: ModelLoadSlot<OfflineRecognizer>? = null
+            var gigaLoad: Job? = null
             var borrowedTone: OnlineRecognizer? = null
+            var borrowedGiga: OfflineRecognizer? = null
+            var live: LiveGiga? = null
             var freezeLiveText = false
             val captured = try {
                 // The WAV starts as soon as the beep has been kicked off. A warm
-                // T-one is borrowed; otherwise it loads beside the write. Cold
-                // T-one and the system recognizer never construct T-one here.
+                // model is borrowed; otherwise it loads beside the write.
                 // If a task killer dropped the warmup process, start it again so
                 // the ongoing notification shows. Do not wait for that load.
                 if (
@@ -135,19 +129,7 @@ class RecordingSession @Inject constructor(
                 ) {
                     ModelWarmupService.start(context)
                 }
-                val stored = settings.recognizer.value
-                var toneInstalled = false
-                var toneEnabled = false
-                val recognizer = if (stored == NotesPrefs.RECOGNIZER_SYSTEM) {
-                    stored
-                } else {
-                    withContext(Dispatchers.IO) {
-                        toneInstalled = models.isInstalled(ModelKind.T_ONE)
-                        toneEnabled = settings.isModelEnabled(ModelKind.T_ONE)
-                    }
-                    RecognizerChoice.effective(stored, toneInstalled && toneEnabled)
-                }
-                when (MicRouting.liveMode(recognizer, settings.warmupOnBoot.value)) {
+                when (MicRouting.liveMode(stack, settings.warmupOnBoot.value)) {
                     LiveMode.TONE_COLD -> {
                         freezeLiveText = true
                         _text.value = MicRouting.COLD_TONE_TEXT
@@ -155,12 +137,39 @@ class RecordingSession @Inject constructor(
                         AppLog.i(TAG, "model ready elapsedMs=${elapsedSince(startedAt)} skipped=warmup")
                         AppLog.i(TAG, "route=hint")
                     }
-                    LiveMode.SYSTEM -> {
-                        AppLog.i(TAG, "model ready elapsedMs=${elapsedSince(startedAt)} skipped=recognizer")
-                        AppLog.i(TAG, "route=platform")
+                    LiveMode.GIGA_V4 -> {
+                        val installed = withContext(Dispatchers.IO) { models.isInstalled(ModelKind.GIGA_V4) }
+                        val enabled = settings.isModelEnabled(ModelKind.GIGA_V4)
+                        live = LiveGiga(
+                            tuning = tuning,
+                            vadFile = EngineDirector.installedFile(models, ModelKind.SILERO_VAD, "silero_vad.onnx"),
+                            denoiseFile = denoiseFile(tuning),
+                            onText = { value ->
+                                _text.value = value
+                                pushWidgets()
+                            },
+                        )
+                        if (!models.isInstalled(ModelKind.SILERO_VAD)) models.start(ModelKind.SILERO_VAD)
+                        if (!installed || !enabled) {
+                            AppLog.i(TAG, "model ready elapsedMs=${elapsedSince(startedAt)} skipped=giga-v4")
+                            _messages.tryEmit("Скачайте GigaAM v4 в настройках, чтобы видеть текст во время записи.")
+                        } else {
+                            val warm = WarmEngines.borrowGiga()
+                            if (warm != null) {
+                                borrowedGiga = warm
+                                live?.attach(warm)
+                                AppLog.i(TAG, "model ready elapsedMs=${elapsedSince(startedAt)} warm=v4")
+                            } else {
+                                val slot = ModelLoadSlot<OfflineRecognizer>()
+                                gigaSlot = slot
+                                gigaLoad = loadGiga(slot, startedAt, tuning)
+                            }
+                        }
                     }
                     LiveMode.TONE_WARM -> {
-                        val warm = if (toneEnabled) WarmEngines.borrowTone() else null
+                        val toneInstalled = withContext(Dispatchers.IO) { models.isInstalled(ModelKind.T_ONE) }
+                        val toneEnabled = settings.isModelEnabled(ModelKind.T_ONE)
+                        val warm = if (toneEnabled && toneInstalled) WarmEngines.borrowTone() else null
                         if (warm != null) {
                             borrowedTone = warm
                             AppLog.i(TAG, "model ready elapsedMs=${elapsedSince(startedAt)} warm=1")
@@ -176,7 +185,6 @@ class RecordingSession @Inject constructor(
                                     val why = if (toneInstalled) "disabled" else "absent"
                                     AppLog.i(TAG, "model ready elapsedMs=$elapsed skipped=$why")
                                     if (toneInstalled && !toneEnabled) AppLog.i(TAG, "route=disabled kind=T_ONE")
-                                    AppLog.i(TAG, "route=platform")
                                 }
                             }
                         }
@@ -184,14 +192,14 @@ class RecordingSession @Inject constructor(
                 }
                 SoftBeep.play()
                 delay(BEEP_GAP_MS)
-                if (toneSlot == null && borrowedTone == null && !freezeLiveText) platform = openPlatform()
                 withContext(Dispatchers.IO) {
-                    capture(file, startedAt, toneSlot, borrowedTone, platform, openPlatform, freezeLiveText)
+                    capture(file, startedAt, toneSlot, borrowedTone, gigaSlot, borrowedGiga, live, freezeLiveText)
                 }
             } finally {
                 borrowedTone?.let { WarmEngines.unborrowTone(it) }
-                runCatching { platform?.stop() }
+                borrowedGiga?.let { WarmEngines.unborrowGiga(it) }
                 abandonTone(toneSlot, toneLoad)
+                abandonGiga(gigaSlot, gigaLoad)
             }
             _phase.value = MicPhase.PROCESSING
             AppLog.i(TAG, "phase PROCESSING bytes=${file.length()}")
@@ -273,38 +281,96 @@ class RecordingSession @Inject constructor(
         job?.cancel()
     }
 
+    private fun loadGiga(
+        slot: ModelLoadSlot<OfflineRecognizer>,
+        startedAt: Long,
+        tuning: RecognitionTuning.Values,
+    ): Job {
+        return background.launch {
+            val scope = this
+            var owned: OfflineRecognizer? = null
+            var reported = false
+            try {
+                SherpaLoadLock.mutex.withLock {
+                    if (!scope.isActive) {
+                        AppLog.i(TAG, "model ready elapsedMs=${elapsedSince(startedAt)} discarded=1")
+                        reported = true
+                        return@withLock
+                    }
+                    owned = runCatching {
+                        SherpaEngines.offlineGiga(models.directory(ModelKind.GIGA_V4), tuning)
+                    }.onFailure { error ->
+                        AppLog.e(TAG, "giga v4 load failed", error)
+                    }.getOrNull()
+                    val elapsed = elapsedSince(startedAt)
+                    if (slot.publish(owned)) {
+                        AppLog.i(TAG, "model ready elapsedMs=$elapsed ok=${owned != null} kind=GIGA_V4")
+                        owned = null
+                    } else {
+                        AppLog.i(TAG, "model ready elapsedMs=$elapsed discarded=1")
+                    }
+                    reported = true
+                }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                if (!reported) AppLog.i(TAG, "model ready elapsedMs=${elapsedSince(startedAt)} discarded=1")
+                throw error
+            } finally {
+                runCatching { owned?.release() }
+            }
+        }
+    }
+
+    private fun abandonGiga(slot: ModelLoadSlot<OfflineRecognizer>?, job: Job?) {
+        val leftover = slot?.close()
+        runCatching { leftover?.release() }
+        job?.cancel()
+    }
+
+    private fun denoiseFile(tuning: RecognitionTuning.Values): File? {
+        val kind = RecognitionTuning.denoiseKind(tuning.denoise) ?: return null
+        val name = if (kind == ModelKind.DPDFNET) "dpdfnet2.onnx" else "gtcrn_simple.onnx"
+        if (!models.isInstalled(kind)) {
+            models.start(kind)
+            return null
+        }
+        return EngineDirector.installedFile(models, kind, name)
+    }
+
     @SuppressLint("MissingPermission")
     private fun capture(
         file: File,
         startedAt: Long,
         tone: ModelLoadSlot<OnlineRecognizer>?,
         sharedTone: OnlineRecognizer?,
-        platform: PlatformTranscriber?,
-        openPlatform: () -> PlatformTranscriber,
+        giga: ModelLoadSlot<OfflineRecognizer>?,
+        sharedGiga: OfflineRecognizer?,
+        live: LiveGiga?,
         freezeLiveText: Boolean,
     ): String {
         var mic = openMic()
         AppLog.i(TAG, "mic opened elapsedMs=${elapsedSince(startedAt)} source=${mic.source}")
         val writer = WavWriter(file)
         var buffer = ByteArray(mic.bufferSize)
-        var platformRef = platform
         var toneRecognizer: OnlineRecognizer? = null
+        var loadedGiga: OfflineRecognizer? = null
         var stream: OnlineStream? = null
         var toneSettled = tone == null
+        var gigaSettled = giga == null
         var toneAttached = false
         var liveRoute = when {
             freezeLiveText -> "hint"
+            live != null -> "giga-v4"
             sharedTone != null || tone != null -> "tone"
-            else -> "platform"
+            else -> "file"
         }
         var committed = ""
         var smoothed = 0f
         var wrote = 0
         var strikes = 0
         var reopens = 0
-        var platformStarted = false
-        var platformRetired = false
         var heard = false
+        var gigaText = ""
+        var liveFinished = false
         if (!freezeLiveText && sharedTone != null) {
             val opened = runCatching { sharedTone.createStream() }
                 .onFailure { error ->
@@ -318,9 +384,7 @@ class RecordingSession @Inject constructor(
                 liveRoute = "tone"
                 AppLog.i(TAG, "route=tone warm=1 elapsedMs=${elapsedSince(startedAt)}")
             } else {
-                platformRef = platformRef ?: openPlatform()
-                liveRoute = "platform"
-                AppLog.i(TAG, "route=platform elapsedMs=${elapsedSince(startedAt)}")
+                AppLog.i(TAG, "route=file elapsedMs=${elapsedSince(startedAt)}")
                 _messages.tryEmit("Модель T-one не открылась. Запись идёт без неё.")
             }
         }
@@ -332,14 +396,6 @@ class RecordingSession @Inject constructor(
                     strikes++
                     if (strikes < 3) continue
                     strikes = 0
-                    if (platformStarted && !platformRetired) {
-                        platformRetired = true
-                        platformStarted = false
-                        platformRef?.stop()
-                        _messages.tryEmit(
-                            "Микрофон отдан системному распознаванию. Аудио пишется дальше — для живого текста установите T-one.",
-                        )
-                    }
                     if (reopens >= 2) {
                         AppLog.w(TAG, "mic stalled reopens=$reopens read=$read")
                         break
@@ -389,14 +445,30 @@ class RecordingSession @Inject constructor(
                                 if (recognizer != null && recognizer !== sharedTone) {
                                     runCatching { recognizer.release() }
                                 }
-                                platformRef = openPlatform()
-                                liveRoute = "platform"
-                                AppLog.i(TAG, "route=platform elapsedMs=${elapsedSince(startedAt)}")
+                                AppLog.i(TAG, "route=file elapsedMs=${elapsedSince(startedAt)}")
                                 _messages.tryEmit("Модель T-one не открылась. Запись идёт без неё.")
                             }
                         }
                     }
                 }
+                if (live != null && !gigaSettled && giga != null) {
+                    when (val claim = giga.claim()) {
+                        ModelLoadSlot.Claim.Pending -> Unit
+                        is ModelLoadSlot.Claim.Taken -> {
+                            gigaSettled = true
+                            val recognizer = claim.value
+                            if (recognizer != null) {
+                                loadedGiga = recognizer
+                                live.attach(recognizer)
+                                liveRoute = "giga-v4"
+                                AppLog.i(TAG, "route=giga-v4 elapsedMs=${elapsedSince(startedAt)}")
+                            } else {
+                                _messages.tryEmit("Модель GigaAM v4 не открылась. Запись идёт без живого текста.")
+                            }
+                        }
+                    }
+                }
+                live?.accept(floats)
                 val activeRecognizer = toneRecognizer
                 val activeStream = stream
                 if (!freezeLiveText && activeRecognizer != null && activeStream != null) {
@@ -411,16 +483,6 @@ class RecordingSession @Inject constructor(
                         toneRecognizer = null
                     }
                 }
-                if (
-                    !freezeLiveText &&
-                    platformRef != null &&
-                    !platformStarted &&
-                    !platformRetired &&
-                    wrote >= WARMUP_BYTES
-                ) {
-                    platformRef?.start()
-                    platformStarted = true
-                }
                 pushWidgets()
             }
             val closingRecognizer = toneRecognizer
@@ -429,14 +491,23 @@ class RecordingSession @Inject constructor(
                 val fed = feedTone(closingRecognizer, closingStream, FloatArray(0), finish = true, committed)
                 committed = fed.committed
             }
+            if (live != null) {
+                gigaText = live.finish()
+                liveFinished = true
+            }
         } finally {
-            runCatching { platformRef?.stop() }
+            if (live != null && !liveFinished) {
+                gigaText = runCatching { live.finish() }.getOrDefault(gigaText)
+            }
             runCatching { mic.record.stop() }
             runCatching { mic.record.release() }
             runCatching { writer.close() }
             runCatching { stream?.release() }
             if (toneRecognizer != null && toneRecognizer !== sharedTone) {
                 runCatching { toneRecognizer?.release() }
+            }
+            if (loadedGiga != null && loadedGiga !== sharedGiga) {
+                runCatching { loadedGiga?.release() }
             }
             val audioMs = wrote * 1000L / (SAMPLE_RATE * 2)
             val attached = if (liveRoute == "tone") " attached=${if (toneAttached) 1 else 0}" else ""
@@ -449,6 +520,7 @@ class RecordingSession @Inject constructor(
             _text.value = MicRouting.liveLine(LiveMode.TONE_COLD, committed)
             return _text.value
         }
+        if (live != null) return gigaText.ifBlank { _text.value }
         return if (toneAttached) LiveTranscript.prefer(committed, _text.value) else _text.value
     }
 
@@ -548,15 +620,25 @@ class RecordingSession @Inject constructor(
 
     private data class OpenMic(val record: AudioRecord, val bufferSize: Int, val source: String)
 
+    /** Same final pass as a recording, for a file the user picked or received. */
+    suspend fun transcribeExisting(file: File): String {
+        if (isBusy) return ""
+        return finalize(file, "")
+    }
+
     private suspend fun finalize(file: File, live: String): String {
         val fallback = live.trim()
-        val installed = models.isInstalled(ModelKind.GIGA_AM)
-        val enabled = settings.isModelEnabled(ModelKind.GIGA_AM)
-        if (installed && !enabled) AppLog.i(TAG, "route=disabled kind=GIGA_AM")
+        val stack = NotesPrefs.stackOf(settings.recognizer.value)
+        val kind = if (stack == NotesPrefs.STACK_V4) ModelKind.GIGA_V4 else ModelKind.GIGA_AM
+        val installed = models.isInstalled(kind)
+        val enabled = settings.isModelEnabled(kind)
+        if (installed && !enabled) AppLog.i(TAG, "route=disabled kind=$kind")
         if (!MicRouting.useGiga(installed, enabled) || !file.exists() || file.length() < 44) {
             return fallback
         }
-        AppLog.i(TAG, "route=giga bytes=${file.length()}")
+        if (!models.isInstalled(ModelKind.SILERO_VAD)) models.start(ModelKind.SILERO_VAD)
+        val tuning = RecognitionTuning.read(NotesPrefs.open(context))
+        AppLog.i(TAG, "route=giga kind=$kind bytes=${file.length()}")
         val borrowed = WarmEngines.borrowGiga()
         val recognizer = if (borrowed != null) {
             borrowed
@@ -564,7 +646,7 @@ class RecordingSession @Inject constructor(
             try {
                 withContext(Dispatchers.Default) {
                     SherpaLoadLock.mutex.withLock {
-                        SherpaEngines.offlineGiga(models.directory(ModelKind.GIGA_AM))
+                        SherpaEngines.offlineGiga(models.directory(kind), tuning)
                     }
                 }
             } catch (error: Throwable) {
@@ -580,7 +662,13 @@ class RecordingSession @Inject constructor(
         return try {
             val text = withContext(Dispatchers.Default) {
                 SherpaLoadLock.mutex.withLock {
-                    SherpaEngines.transcribeFile(recognizer, file.absolutePath)
+                    SherpaEngines.transcribeFile(
+                        recognizer = recognizer,
+                        wavPath = file.absolutePath,
+                        tuning = tuning,
+                        vadFile = EngineDirector.installedFile(models, ModelKind.SILERO_VAD, "silero_vad.onnx"),
+                        denoiseFile = denoiseFile(tuning),
+                    )
                 }
             }
             text.ifBlank { fallback }
@@ -624,7 +712,6 @@ class RecordingSession @Inject constructor(
     private companion object {
         const val TAG = "RecordingSession"
         const val SAMPLE_RATE = 16_000
-        const val WARMUP_BYTES = SAMPLE_RATE / 10 * 2
         const val BEEP_GAP_MS = 80L
         const val LOW_SPACE_BYTES = 100L * 1024L * 1024L
     }

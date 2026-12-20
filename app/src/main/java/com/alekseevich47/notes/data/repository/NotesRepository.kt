@@ -6,8 +6,11 @@ import androidx.room.withTransaction
 import com.alekseevich47.notes.data.local.NoteDao
 import com.alekseevich47.notes.data.local.NoteEntity
 import com.alekseevich47.notes.data.local.NotesDatabase
+import com.alekseevich47.notes.data.reminders.ReminderRepository
 import com.alekseevich47.notes.data.secure.NotesPrefs
 import com.alekseevich47.notes.domain.Note
+import com.alekseevich47.notes.domain.NoteAi
+import com.alekseevich47.notes.domain.NoteAiView
 import com.alekseevich47.notes.domain.NoteDocument
 import com.alekseevich47.notes.domain.NoteDocuments
 import com.alekseevich47.notes.domain.NoteListItem
@@ -29,6 +32,7 @@ import javax.inject.Singleton
 class NotesRepository @Inject constructor(
     private val dao: NoteDao,
     private val database: NotesDatabase,
+    private val reminders: ReminderRepository,
     @ApplicationContext private val context: Context,
 ) {
     private val listItems = LruCache<Long, Pair<Long, NoteListItem>>(256)
@@ -81,7 +85,7 @@ class NotesRepository @Inject constructor(
     suspend fun save(note: Note) {
         try {
             val current = dao.get(note.id) ?: return
-            val updated = withContext(Dispatchers.Default) {
+            val written = withContext(Dispatchers.Default) {
                 if (
                     NoteDocuments.sameStored(
                         storedTitle = current.title,
@@ -94,16 +98,17 @@ class NotesRepository @Inject constructor(
                 ) {
                     null
                 } else {
-                    current.copy(
-                        title = note.title,
-                        body = NoteDocuments.encode(note.document),
-                        searchBlob = NoteDocuments.searchBlob(note.title, note.document),
-                        audioPath = note.audioPath,
-                        updatedAt = System.currentTimeMillis(),
-                    )
+                    NoteDocuments.encode(note.document) to NoteDocuments.searchBlob(note.title, note.document)
                 }
             } ?: return
-            dao.update(updated)
+            dao.updateContent(
+                id = note.id,
+                title = note.title,
+                body = written.first,
+                searchBlob = written.second,
+                audioPath = note.audioPath,
+                updatedAt = System.currentTimeMillis(),
+            )
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -135,9 +140,14 @@ class NotesRepository @Inject constructor(
         }
     }
 
+    suspend fun saveAi(id: Long, view: NoteAiView?) {
+        dao.updateAi(id, view?.let(NoteAi::encode))
+    }
+
     suspend fun delete(id: Long) {
         val row = dao.get(id)
         row?.audioPath?.let { path -> runCatching { File(path).delete() } }
+        reminders.deleteForNotes(listOf(id))
         dao.delete(id)
     }
 
@@ -151,6 +161,7 @@ class NotesRepository @Inject constructor(
             }
         }
         database.withTransaction {
+            reminders.deleteForNotes(idList)
             dao.deleteByIds(idList)
         }
         AppLog.i(TAG, "deleted count=${rows.size}")
@@ -179,6 +190,7 @@ class NotesRepository @Inject constructor(
         updatedAt = updatedAt,
         seq = seq,
         searchBlob = searchBlob,
+        ai = NoteAi.decode(aiBody),
     )
 
     private companion object {

@@ -12,8 +12,8 @@ object NotesPrefs {
     const val FILE = "notes_widget_prefs"
     const val WARMUP_ON_BOOT = "warmup_on_boot"
     const val RECOGNIZER = "recognizer"
-    const val RECOGNIZER_TONE = "tone"
-    const val RECOGNIZER_SYSTEM = "system"
+    const val STACK_V3 = "v3"
+    const val STACK_V4 = "v4"
     const val SEARCH_INDEX_V2 = "search_index_v2"
     const val THEME_MODE = "theme_mode"
     const val LOG_SESSION = "log_session"
@@ -26,8 +26,11 @@ object NotesPrefs {
         return context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     }
 
-    /** Anything other than [RECOGNIZER_SYSTEM] is T-one, including a missing value. */
-    fun recognizerOf(raw: String?): String {
-        return if (raw == RECOGNIZER_SYSTEM) RECOGNIZER_SYSTEM else RECOGNIZER_TONE
+    /**
+     * Stored stack. Legacy values (`tone`, `system`, anything unknown) are v3:
+     * T-one for live text and GigaAM v3 for the final pass.
+     */
+    fun stackOf(raw: String?): String {
+        return if (raw.equals(STACK_V4, ignoreCase = true)) STACK_V4 else STACK_V3
     }
 }

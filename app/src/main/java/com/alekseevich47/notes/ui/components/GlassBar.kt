@@ -2,6 +2,7 @@ package com.alekseevich47.notes.ui.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,14 +27,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alekseevich47.notes.domain.MicPhase
 import com.alekseevich47.notes.ui.theme.NotesPurple
-import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.StateFlow
 
 enum class ShellTab { NOTES, SETTINGS }
 
 @Composable
 fun GlassBottomBar(
-    hazeState: HazeState,
     tab: ShellTab,
     phase: MicPhase,
     level: StateFlow<Float>,
@@ -43,7 +42,6 @@ fun GlassBottomBar(
 ) {
     val levelState = level.collectAsStateWithLifecycle()
     GlassBottomBar(
-        hazeState = hazeState,
         tab = tab,
         phase = phase,
         level = { levelState.value },
@@ -55,7 +53,6 @@ fun GlassBottomBar(
 
 @Composable
 fun GlassBottomBar(
-    hazeState: HazeState,
     tab: ShellTab,
     phase: MicPhase,
     level: () -> Float,
@@ -71,7 +68,6 @@ fun GlassBottomBar(
             .padding(horizontal = 18.dp),
     ) {
         LiquidGlassPlate(
-            hazeState = hazeState,
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
@@ -117,11 +113,18 @@ private fun BarIcon(
             .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            modifier = Modifier.size(24.dp),
-            tint = if (selected) NotesPurple else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                icon,
+                contentDescription = label,
+                modifier = Modifier.size(22.dp),
+                tint = if (selected) NotesPurple else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            androidx.compose.material3.Text(
+                label,
+                color = if (selected) NotesPurple else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
     }
 }

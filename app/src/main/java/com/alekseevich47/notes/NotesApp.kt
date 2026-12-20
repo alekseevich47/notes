@@ -18,6 +18,7 @@ import androidx.work.Configuration
 import com.alekseevich47.notes.data.download.ModelDownloadManager
 import com.alekseevich47.notes.data.report.BugReportMailer
 import com.alekseevich47.notes.data.download.ModelKind
+import com.alekseevich47.notes.data.reminders.ReminderRepository
 import com.alekseevich47.notes.data.repository.NotesRepository
 import com.alekseevich47.notes.data.secure.NotesPrefs
 import com.alekseevich47.notes.data.secure.SecureSettingsStore
@@ -41,6 +42,7 @@ class NotesApp : Application(), Configuration.Provider {
     @Inject lateinit var downloads: ModelDownloadManager
     @Inject lateinit var applicationScope: CoroutineScope
     @Inject lateinit var notes: NotesRepository
+    @Inject lateinit var reminders: ReminderRepository
     @Inject lateinit var settings: SecureSettingsStore
 
     override val workManagerConfiguration: Configuration
@@ -78,6 +80,9 @@ class NotesApp : Application(), Configuration.Provider {
         applicationScope.launch(Dispatchers.IO) {
             BugReportMailer.purgeStale(this@NotesApp)
         }
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching { reminders.rescheduleFuture() }
+        }
         applicationScope.launch { notes.reindexSearchIfNeeded() }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -95,11 +100,8 @@ class NotesApp : Application(), Configuration.Provider {
         })
         AppChannels.ensure(this)
         downloads.recoverInterrupted()
-        applicationScope.launch(Dispatchers.IO) {
-            settings.normalizeRecognizer(
-                downloads.isInstalled(ModelKind.T_ONE) && settings.isModelEnabled(ModelKind.T_ONE),
-            )
-        }
+        downloads.start(ModelKind.SILERO_VAD)
+        settings.migrateStack()
     }
 
     /**

@@ -50,6 +50,7 @@ internal class SelectionMenuModel(private val settleMillis: Long = 220L) {
         if (MenuHideReason.SELECTION_CHANGING in suppressed && millis >= selectionQuietAt) {
             suppressed = suppressed - MenuHideReason.SELECTION_CHANGING
         }
+        // Fallback when TextToolbar never reports finger-up.
         if (dragging && !autoScrolling && millis - lastSelectionAt >= 600L) {
             dragging = false
             if (MenuHideReason.HANDLE_DRAG in suppressed) {
@@ -65,7 +66,9 @@ internal class SelectionMenuModel(private val settleMillis: Long = 220L) {
         lastSelectionAt = now
         if (new.collapsed) {
             wanted = false
-            suppressed = suppressed - MenuHideReason.SELECTION_CHANGING
+            suppressed = suppressed -
+                MenuHideReason.SELECTION_CHANGING -
+                MenuHideReason.HANDLE_DRAG
             showNotBefore = now
             dragging = false
             return
@@ -110,11 +113,13 @@ internal class SelectionMenuModel(private val settleMillis: Long = 220L) {
                 dragging = true
                 activeIsEnd = false
                 anchor = new.end
+                suppressed = suppressed + MenuHideReason.HANDLE_DRAG
             }
             endMoved && !startMoved -> {
                 dragging = true
                 activeIsEnd = true
                 anchor = new.start
+                suppressed = suppressed + MenuHideReason.HANDLE_DRAG
             }
         }
     }
@@ -182,18 +187,23 @@ class SelectionMenuState(
         anchor = model.anchor
         val goal = model.target
         val snapClosed = !model.wanted && goal == 0f
+        // Drop the popup immediately so it does not cover handles mid-drag.
+        val snapGestureHide = goal == 0f && (
+            MenuHideReason.HANDLE_DRAG in model.suppressed ||
+                MenuHideReason.SCROLL in model.suppressed
+            )
         if (snapClosed && alpha.value == 0f && !shouldCompose) {
             armClock()
             return
         }
         if (goal > 0f) shouldCompose = true
-        if (!snapClosed && goal == alpha.targetValue && anim?.isActive == true) {
+        if (!snapClosed && !snapGestureHide && goal == alpha.targetValue && anim?.isActive == true) {
             armClock()
             return
         }
         anim?.cancel()
         anim = scope.launch {
-            if (snapClosed) {
+            if (snapClosed || snapGestureHide) {
                 alpha.snapTo(0f)
                 shouldCompose = false
             } else {

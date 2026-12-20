@@ -2,6 +2,8 @@ package com.alekseevich47.notes.ui.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import com.alekseevich47.notes.domain.MarkStyle
+import com.alekseevich47.notes.ui.components.liquidGlass
 import com.alekseevich47.notes.ui.theme.NotesPurple
 
 /**
@@ -139,17 +142,17 @@ private fun ColumnBar(
     modifier: Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().background(plate)) {
-        Box(Modifier.fillMaxWidth().height(0.6.dp).background(divider))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            content()
-        }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .liquidGlass(RoundedCornerShape(24.dp))
+            .horizontalScroll(androidx.compose.foundation.rememberScrollState())
+            .height(52.dp)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        content()
     }
 }
 
@@ -175,7 +178,7 @@ private fun RowScope.FormatIcon(
     val glyph = if (active) Color.White else MaterialTheme.colorScheme.onSurface
     Box(
         modifier = Modifier
-            .weight(1f)
+            .width(48.dp)
             .height(44.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),

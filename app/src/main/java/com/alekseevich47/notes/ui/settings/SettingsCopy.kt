@@ -16,11 +16,8 @@ object SettingsCopy {
     const val WARMUP_SUBTITLE =
         "Эта настройка нужна, чтобы записываемый текст отображался и обрабатывался мгновенно. На некоторых моделях телефона требуется в системных настройках установить автозапуск и работа без ограничения батареи. Нажатие на этот текст откроет возможные системные параметры. При возникновении трудностей обратитесь в поддержку по контактам ниже."
 
-    const val RECOGNIZER_TITLE = "Распознавание"
-    const val RECOGNIZER_HINT =
-        "Не на всех смартфонах корректно работает \"системное распознавание\". Рекомендуем использовать T-one, предварительно скачав его по кнопке ниже."
-    const val RECOGNIZER_TONE = "T-one"
-    const val RECOGNIZER_SYSTEM = "Системное"
+    const val STACK_V3 = "GigaAM v3"
+    const val STACK_V4 = "GigaAM v4"
 
     fun versionLabel(versionName: String): String {
         return "Заметки " + versionName.removeSuffix("-debug")

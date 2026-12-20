@@ -16,7 +16,7 @@ object WidgetMotion {
     const val DOT_PHASE = 0.16f
     const val SAVED_NOTE_PROMPT = "Нажмите на микрофон, чтобы создать заметку"
     const val LIVE_TEXT_OFF =
-        "Чтобы видеть текст во время записи, включите в настройках автозагрузку моделей или системное распознавание."
+        "Чтобы видеть текст во время записи, включите в настройках автозагрузку моделей."
     const val STATUS_LOADING = "Загрузка..."
     const val STATUS_RECORDING = "Запись..."
     const val STATUS_PROCESSING = "Обработка..."
@@ -104,12 +104,12 @@ object WidgetMotion {
     }
 
     /**
-     * Live text is off only for the on-device recognizer without boot warmup.
-     * A missing recognizer is `tone` and a missing warmup flag is false.
+     * Live text is T-one on both stacks, so the widget follows it only while
+     * models stay loaded.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun liveTextEnabled(recognizer: String?, warmupOnBoot: Boolean): Boolean {
-        val mode = recognizer?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "tone"
-        return mode != "tone" || warmupOnBoot
+        return warmupOnBoot
     }
 
     fun modelLoading(prefFlag: Boolean, statusLines: List<String>): Boolean {

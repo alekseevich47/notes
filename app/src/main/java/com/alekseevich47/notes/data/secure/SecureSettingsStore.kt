@@ -24,15 +24,34 @@ class SecureSettingsStore @Inject constructor(
     private val _modelEnabled = MutableStateFlow(readModelFlags())
     private val _warmupOnBoot = MutableStateFlow(prefs.getBoolean(NotesPrefs.WARMUP_ON_BOOT, false))
     private val _recognizer = MutableStateFlow(
-        NotesPrefs.recognizerOf(prefs.getString(NotesPrefs.RECOGNIZER, null)),
+        NotesPrefs.stackOf(prefs.getString(NotesPrefs.RECOGNIZER, null)),
     )
+    private val _hasDeepSeekKey = MutableStateFlow(!prefs.getString(KEY_DEEPSEEK, null).isNullOrBlank())
+    private val _aiConsent = MutableStateFlow(prefs.getBoolean(KEY_AI_CONSENT, false))
 
     val pinHash: StateFlow<String?> = _pinHash.asStateFlow()
     val warmupOnBoot: StateFlow<Boolean> = _warmupOnBoot.asStateFlow()
     val recognizer: StateFlow<String> = _recognizer.asStateFlow()
+    val hasDeepSeekKey: StateFlow<Boolean> = _hasDeepSeekKey.asStateFlow()
+    val aiConsent: StateFlow<Boolean> = _aiConsent.asStateFlow()
+
+    fun deepSeekKey(): String? = prefs.getString(KEY_DEEPSEEK, null)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun setDeepSeekKey(value: String?) {
+        val stored = value?.trim()?.takeIf { it.isNotEmpty() }
+        prefs.edit().putString(KEY_DEEPSEEK, stored).commit()
+        _hasDeepSeekKey.value = stored != null
+        AppLog.i("Settings", if (stored == null) "deepseek key cleared" else "deepseek key saved")
+    }
+
+    fun setAiConsent(accepted: Boolean) {
+        prefs.edit().putBoolean(KEY_AI_CONSENT, accepted).commit()
+        _aiConsent.value = accepted
+        AppLog.i("Settings", if (accepted) "ai consent on" else "ai consent off")
+    }
 
     init {
-        mirrorWidgetPrefs()
+        migrateStack()
     }
 
     /** Explicit switches only. A missing entry means the installed model is on. */
@@ -105,21 +124,26 @@ class SecureSettingsStore @Inject constructor(
 
     fun setRecognizer(value: String) {
         synchronized(recognizerWrite) {
-            val stored = NotesPrefs.recognizerOf(value)
+            val stored = NotesPrefs.stackOf(value)
             prefs.edit().putString(NotesPrefs.RECOGNIZER, stored).commit()
             _recognizer.value = stored
             mirrorWidgetPrefs()
         }
     }
 
-    /** Rewrites a stored choice that names T-one while the model cannot run. */
-    fun normalizeRecognizer(toneUsable: Boolean) {
+    /** Rewrites a legacy `tone` / `system` value to the v3 stack once. */
+    fun migrateStack() {
         synchronized(recognizerWrite) {
-            val stored = prefs.getString(NotesPrefs.RECOGNIZER, null)
-            val value = RecognizerChoice.effective(stored, toneUsable)
-            if (value == _recognizer.value) return
-            setRecognizer(value)
-            AppLog.i("Settings", "recognizer normalized -> $value toneUsable=$toneUsable")
+            val raw = prefs.getString(NotesPrefs.RECOGNIZER, null)
+            val stack = NotesPrefs.stackOf(raw)
+            if (raw == stack && _recognizer.value == stack) {
+                mirrorWidgetPrefs()
+                return
+            }
+            prefs.edit().putString(NotesPrefs.RECOGNIZER, stack).commit()
+            _recognizer.value = stack
+            mirrorWidgetPrefs()
+            AppLog.i("Settings", "stack $raw -> $stack")
         }
     }
 
@@ -147,6 +171,8 @@ class SecureSettingsStore @Inject constructor(
         const val KEY_PIN_FAILURES = "pin_failures"
         const val KEY_PIN_LOCKED_UNTIL = "pin_locked_until_elapsed"
         const val KEY_PIN_BOOT = "pin_boot_id"
+        const val KEY_DEEPSEEK = "deepseek_api_key"
+        const val KEY_AI_CONSENT = "ai_cloud_consent"
     }
 }
 

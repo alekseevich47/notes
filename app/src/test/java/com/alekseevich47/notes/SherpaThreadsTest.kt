@@ -19,10 +19,10 @@ class SherpaThreadsTest {
 class NotesPrefsTest {
     @Test
     fun recognizerDefaultsToToneUnlessSystem() {
-        assertEquals(NotesPrefs.RECOGNIZER_TONE, NotesPrefs.recognizerOf(null))
-        assertEquals(NotesPrefs.RECOGNIZER_TONE, NotesPrefs.recognizerOf("tone"))
-        assertEquals(NotesPrefs.RECOGNIZER_TONE, NotesPrefs.recognizerOf("other"))
-        assertEquals(NotesPrefs.RECOGNIZER_SYSTEM, NotesPrefs.recognizerOf("system"))
+        assertEquals(NotesPrefs.STACK_V3, NotesPrefs.stackOf(null))
+        assertEquals(NotesPrefs.STACK_V3, NotesPrefs.stackOf("tone"))
+        assertEquals(NotesPrefs.STACK_V3, NotesPrefs.stackOf("system"))
+        assertEquals(NotesPrefs.STACK_V4, NotesPrefs.stackOf("v4"))
         assertEquals("notes_widget_prefs", NotesPrefs.FILE)
         assertEquals("warmup_on_boot", NotesPrefs.WARMUP_ON_BOOT)
         assertEquals("recognizer", NotesPrefs.RECOGNIZER)

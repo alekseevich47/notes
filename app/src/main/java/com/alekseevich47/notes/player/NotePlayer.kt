@@ -46,6 +46,7 @@ class NotePlayer @Inject constructor(
     /** When a transport pause (notification / session) cleared playWhenReady. */
     private var transportPausedAt = 0L
     private var audioPath: String? = null
+    private var volume = 1f
 
     private val tick = Runnable {
         tickerPosted = false
@@ -103,6 +104,11 @@ class NotePlayer @Inject constructor(
         audioPath = file.absolutePath
         _state.value = PlaybackSnapshot.opening(noteId, title, WavAudio.durationMs(file))
         notifyListeners()
+    }
+
+    fun setVolume(value: Float) = onMain {
+        volume = value.coerceIn(0f, 1f)
+        exo?.volume = volume
     }
 
     fun share(context: Context, path: String? = null, onFinished: ((Boolean) -> Unit)? = null) {
@@ -306,6 +312,7 @@ class NotePlayer @Inject constructor(
             )
             .build()
             .also { player ->
+                player.volume = volume
                 player.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (applyingMedia || !active) return

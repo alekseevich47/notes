@@ -50,22 +50,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.alekseevich47.notes.domain.NoteListItem
 import com.alekseevich47.notes.ui.components.AppDialog
+import com.alekseevich47.notes.ui.components.ModelActivityBadge
 import com.alekseevich47.notes.ui.components.DayRange
 import com.alekseevich47.notes.ui.components.LiquidGlassPlate
+import com.alekseevich47.notes.ui.components.LocalAppBackdrop
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.alekseevich47.notes.ui.components.formatDay
 import com.alekseevich47.notes.ui.editor.SpoilerPreview
 import com.alekseevich47.notes.ui.editor.noteCardContentDescription
 import com.alekseevich47.notes.ui.theme.NotesFont
 import com.alekseevich47.notes.ui.theme.NotesMuted
 import com.alekseevich47.notes.ui.theme.NotesPurple
-import dev.chrisbanes.haze.HazeState
-
 @Composable
 fun NotesListScreen(
     notes: List<NoteListItem>,
     query: String,
     range: DayRange?,
-    hazeState: HazeState,
     onQuery: (String) -> Unit,
     onCalendar: () -> Unit,
     onClearRange: () -> Unit,
@@ -83,10 +84,12 @@ fun NotesListScreen(
         selected = emptySet()
     }
     val fabBottom by animateDpAsState(134.dp + bottomInset, tween(240), label = "list-fab")
+    val backdrop = LocalAppBackdrop.current
     Box(modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxSize()
+                .then(if (backdrop is LayerBackdrop) Modifier.layerBackdrop(backdrop) else Modifier)
                 .padding(horizontal = 20.dp),
         ) {
             Spacer(Modifier.height(18.dp))
@@ -105,11 +108,7 @@ fun NotesListScreen(
                     fontFamily = NotesFont,
                     modifier = Modifier.weight(1f),
                 )
-                if (selecting) {
-                    IconButton(onClick = { if (selected.isNotEmpty()) confirmDelete = true }) {
-                        Icon(Icons.Outlined.Delete, contentDescription = "Удалить", tint = MaterialTheme.colorScheme.error)
-                    }
-                }
+                ModelActivityBadge()
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -180,21 +179,29 @@ fun NotesListScreen(
             }
         }
         LiquidGlassPlate(
-            hazeState = hazeState,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 22.dp, bottom = fabBottom)
                 .size(60.dp),
             shape = CircleShape,
-            blur = false,
         ) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .clickable(onClick = onCreate),
+                    .clickable(onClick = {
+                        if (selecting) {
+                            if (selected.isNotEmpty()) confirmDelete = true
+                        } else {
+                            onCreate()
+                        }
+                    }),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.Add, contentDescription = "Новая заметка", tint = NotesPurple)
+                if (selecting) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Удалить", tint = MaterialTheme.colorScheme.error)
+                } else {
+                    Icon(Icons.Outlined.Add, contentDescription = "Новая заметка", tint = NotesPurple)
+                }
             }
         }
         if (confirmDelete) {
@@ -262,8 +269,9 @@ private fun NoteCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surface)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 4.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         if (selecting) {

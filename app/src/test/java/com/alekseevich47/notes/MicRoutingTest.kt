@@ -17,7 +17,7 @@ class MicRoutingTest {
 
     @Test
     fun withoutToneTheFileWriterStartsFirst() {
-        assertEquals(LiveTranscriptRoute.PLATFORM_AFTER_RECORD, MicRouting.route(toneReady = false))
+        assertEquals(LiveTranscriptRoute.FILE_ONLY, MicRouting.route(toneReady = false))
     }
 
     @Test
@@ -29,25 +29,28 @@ class MicRoutingTest {
     }
 
     @Test
-    fun systemRecognizerNeverLoadsTone() {
-        assertEquals(LiveMode.SYSTEM, MicRouting.liveMode(recognizer = "system", warmupOnBoot = true))
-        assertEquals(LiveMode.SYSTEM, MicRouting.liveMode(recognizer = "system", warmupOnBoot = false))
+    fun v4StreamsWithToneAndLegacySystemIsV3() {
+        assertEquals(LiveMode.TONE_COLD, MicRouting.liveMode(stack = "v4", warmupOnBoot = false))
+        assertEquals(LiveMode.TONE_WARM, MicRouting.liveMode(stack = "v4", warmupOnBoot = true))
+        assertEquals(LiveMode.TONE_WARM, MicRouting.liveMode(stack = "system", warmupOnBoot = true))
+        assertEquals(LiveMode.TONE_COLD, MicRouting.liveMode(stack = "system", warmupOnBoot = false))
     }
 
     @Test
     fun toneWithWarmupReusesOrLoads() {
-        assertEquals(LiveMode.TONE_WARM, MicRouting.liveMode(recognizer = "tone", warmupOnBoot = true))
+        assertEquals(LiveMode.TONE_WARM, MicRouting.liveMode(stack = "v3", warmupOnBoot = true))
         assertEquals("речь", MicRouting.liveLine(LiveMode.TONE_WARM, "речь"))
+        assertEquals("речь", MicRouting.liveLine(LiveMode.GIGA_V4, "речь"))
     }
 
     @Test
     fun toneWithoutWarmupKeepsTheHintAndDropsSpeech() {
-        assertEquals(LiveMode.TONE_COLD, MicRouting.liveMode(recognizer = "tone", warmupOnBoot = false))
-        assertEquals(LiveMode.TONE_COLD, MicRouting.liveMode(recognizer = "other", warmupOnBoot = false))
+        assertEquals(LiveMode.TONE_COLD, MicRouting.liveMode(stack = "v3", warmupOnBoot = false))
+        assertEquals(LiveMode.TONE_COLD, MicRouting.liveMode(stack = "tone", warmupOnBoot = false))
         val said = "привет мир"
         val line = MicRouting.liveLine(LiveMode.TONE_COLD, said)
         assertEquals(
-            "Чтобы видеть текст во время записи, включите в настройках автозагрузку моделей или системное распознавание.",
+            "Чтобы видеть текст во время записи, включите в настройках автозагрузку моделей.",
             line,
         )
         assertEquals(MicRouting.COLD_TONE_TEXT, line)

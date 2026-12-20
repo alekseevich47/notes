@@ -15,7 +15,15 @@ captures/
 .cxx/
 *.dex
 *.class
+
+# Upload signing — without these, market updates are impossible. Never commit.
 keystore.properties
 *.jks
 *.keystore
 !app/keystore/debug.keystore
+
+# Local release archives / mapping (never commit)
+NOTES/
+backups/
+release-artifacts/
+**/mapping.txt

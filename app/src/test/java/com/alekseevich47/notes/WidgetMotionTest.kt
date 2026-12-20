@@ -139,11 +139,13 @@ class WidgetMotionTest {
         assertFalse(WidgetMotion.liveTextEnabled("tone", false))
         assertFalse(WidgetMotion.liveTextEnabled("  ", false))
         assertTrue(WidgetMotion.liveTextEnabled("tone", true))
-        assertTrue(WidgetMotion.liveTextEnabled("system", false))
+        assertFalse(WidgetMotion.liveTextEnabled("v4", false))
+        assertTrue(WidgetMotion.liveTextEnabled("v4", true))
+        assertFalse(WidgetMotion.liveTextEnabled("system", false))
         assertTrue(WidgetMotion.liveTextEnabled("SYSTEM", true))
         val hint = WidgetMotion.LIVE_TEXT_OFF
         assertEquals(
-            "Чтобы видеть текст во время записи, включите в настройках автозагрузку моделей или системное распознавание.",
+            "Чтобы видеть текст во время записи, включите в настройках автозагрузку моделей.",
             hint,
         )
         assertEquals(hint, WidgetMotion.displayText(MicPhase.RECORDING, "привет", 280, liveText = false))

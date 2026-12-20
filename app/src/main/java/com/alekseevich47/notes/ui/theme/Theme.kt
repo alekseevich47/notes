@@ -24,7 +24,7 @@ val NotesPurpleDeep = Color(0xFF2A165F)
 val NotesPurpleSoft = Color(0xFFE7DEFF)
 val NotesInk = Color(0xFF1B1430)
 val NotesMuted = Color(0xFF7A728C)
-val NotesBg = Color(0xFFF7F6F8)
+val NotesBg = Color(0xFFEDE6FA)
 val NotesDanger = Color(0xFFD14343)
 
 val NotesFont = FontFamily(

@@ -28,6 +28,8 @@ class InfoNoticeStore @Inject constructor(
         pendingNotice(prefs.getInt(NotesPrefs.INFO_SEEN_ID, 0), LATEST_INFO_NOTICE_ID),
     )
     val pendingId: StateFlow<Int?> = _pendingId.asStateFlow()
+    private val _acceptedTerms = MutableStateFlow(prefs.getString(NotesPrefs.TERMS_VERSION, null))
+    val acceptedTerms: StateFlow<String?> = _acceptedTerms.asStateFlow()
 
     fun markSeen(id: Int, termsVersion: String?) {
         val saved = prefs.edit()
@@ -38,5 +40,14 @@ class InfoNoticeStore @Inject constructor(
         if (!saved) return
         val seenId = prefs.getInt(NotesPrefs.INFO_SEEN_ID, 0)
         _pendingId.value = pendingNotice(seenId, LATEST_INFO_NOTICE_ID)
+        _acceptedTerms.value = termsVersion
+    }
+
+    fun acceptTerms(version: String) {
+        val saved = prefs.edit()
+            .putLong(NotesPrefs.TERMS_ACCEPTED_AT, System.currentTimeMillis())
+            .putString(NotesPrefs.TERMS_VERSION, version)
+            .commit()
+        if (saved) _acceptedTerms.value = version
     }
 }

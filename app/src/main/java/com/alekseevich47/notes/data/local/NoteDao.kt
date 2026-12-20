@@ -28,6 +28,25 @@ interface NoteDao {
     @Update
     suspend fun update(entity: NoteEntity)
 
+    @Query(
+        """
+        UPDATE notes
+        SET title = :title, body = :body, searchBlob = :searchBlob, audioPath = :audioPath, updatedAt = :updatedAt
+        WHERE id = :id
+        """,
+    )
+    suspend fun updateContent(
+        id: Long,
+        title: String,
+        body: String,
+        searchBlob: String,
+        audioPath: String?,
+        updatedAt: Long,
+    )
+
+    @Query("UPDATE notes SET aiBody = :aiBody WHERE id = :id")
+    suspend fun updateAi(id: Long, aiBody: String?)
+
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun delete(id: Long)
 

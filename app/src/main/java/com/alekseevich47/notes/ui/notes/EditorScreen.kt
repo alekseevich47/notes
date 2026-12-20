@@ -1,12 +1,25 @@
 package com.alekseevich47.notes.ui.notes
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
@@ -17,16 +30,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -36,7 +55,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,11 +82,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -75,6 +100,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.alekseevich47.notes.log.AppLog
@@ -87,6 +113,10 @@ import com.alekseevich47.notes.domain.TextMark
 import com.alekseevich47.notes.player.PlaybackSnapshot
 import com.alekseevich47.notes.service.PlaybackService
 import com.alekseevich47.notes.ui.components.AppDialog
+import com.alekseevich47.notes.ui.components.LiquidGlassPlate
+import com.alekseevich47.notes.ui.components.LocalAppBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.alekseevich47.notes.ui.components.PinDialog
 import com.alekseevich47.notes.ui.components.TableSizeDialog
 import com.alekseevich47.notes.ui.editor.EditorFormatBar
@@ -99,9 +129,10 @@ import com.alekseevich47.notes.ui.editor.NoteSurfaceBridge
 import com.alekseevich47.notes.ui.editor.RichNoteEditor
 import com.alekseevich47.notes.ui.editor.TableBlock
 import com.alekseevich47.notes.ui.editor.observeSelectionTaps
-import com.alekseevich47.notes.ui.player.MiniPlayer
+import com.alekseevich47.notes.ui.player.NotePlayerBar
 import com.alekseevich47.notes.ui.theme.NotesFont
 import com.alekseevich47.notes.ui.theme.NotesMuted
+import com.alekseevich47.notes.ui.theme.NotesPurple
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -118,10 +149,13 @@ private data class CaretRequest(val token: Int = 0, val blockIndex: Int = 0, val
 @Composable
 fun EditorScreen(
     noteId: Long,
+    notes: List<com.alekseevich47.notes.domain.NoteListItem>,
     onBack: () -> Unit,
+    onOpenNote: (Long) -> Unit,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: EditorViewModel = hiltViewModel(),
+    remindersVm: com.alekseevich47.notes.ui.reminders.RemindersViewModel = hiltViewModel(),
 ) {
     val note by viewModel.note.collectAsStateWithLifecycle()
     val unreadable by viewModel.unreadable.collectAsStateWithLifecycle()
@@ -129,6 +163,17 @@ fun EditorScreen(
     val player by viewModel.playerUi.collectAsStateWithLifecycle()
     val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
     val canRedo by viewModel.canRedo.collectAsStateWithLifecycle()
+    val aiBusy by viewModel.aiBusy.collectAsStateWithLifecycle()
+    val proposal by viewModel.proposal.collectAsStateWithLifecycle()
+    val aiPrompt by viewModel.aiPrompt.collectAsStateWithLifecycle()
+    val aiMessage by viewModel.aiMessage.collectAsStateWithLifecycle()
+    val allReminders by remindersVm.items.collectAsStateWithLifecycle()
+    var showAi by remember(noteId) { mutableStateOf(false) }
+    LaunchedEffect(aiMessage) {
+        val message = aiMessage ?: return@LaunchedEffect
+        onToast(message)
+        viewModel.consumeAiMessage()
+    }
     var confirmDelete by remember { mutableStateOf(false) }
     var askPin by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf<String?>(null) }
@@ -137,6 +182,10 @@ fun EditorScreen(
     var pinLockedUntil by remember { mutableLongStateOf(0L) }
     var draftPin by remember { mutableStateOf<String?>(null) }
     val formats = remember { NoteEditorController() }
+    var titleFocused by remember { mutableStateOf(false) }
+    var headerPx by remember { mutableIntStateOf(0) }
+    var formatBarPx by remember { mutableIntStateOf(0) }
+    var playerPx by remember { mutableIntStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val scroll = rememberScrollState()
@@ -154,6 +203,7 @@ fun EditorScreen(
     }
     val surface = remember { NoteSurfaceBridge() }
     var bodyCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var bodyBounds by remember { mutableStateOf<Rect?>(null) }
     SideEffect {
         surface.toRoot = { local ->
             val coords = bodyCoords
@@ -198,32 +248,64 @@ fun EditorScreen(
     // bind() runs after the first frame, and this ViewModel still holds the note
     // that was open before. Paint nothing until the loaded note is the one requested.
     val current = note?.takeIf { it.id == noteId }
-    Column(
+    val importing by viewModel.importing.collectAsStateWithLifecycle()
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) viewModel.importAudio(uri, onToast)
+    }
+    val screenBackground = MaterialTheme.colorScheme.background
+    val backdrop = rememberLayerBackdrop {
+        drawRect(screenBackground)
+        drawContent()
+    }
+    val editingChrome = formats.bodyFocused || formats.editingCell || titleFocused
+    val expand by animateFloatAsState(
+        targetValue = if (editingChrome) 1f else 0f,
+        animationSpec = tween(320),
+        label = "note-expand",
+    )
+    val headerDp = with(density) { headerPx.toDp() }.coerceAtLeast(60.dp)
+    val imePx = WindowInsets.ime.getBottom(density)
+    val overlayPx = when {
+        formats.bodyFocused || formats.editingCell -> formatBarPx + imePx
+        titleFocused -> imePx
+        current?.audioPath != null -> playerPx
+        else -> 0
+    }
+    SideEffect {
+        val bounds = bodyBounds ?: return@SideEffect
+        selectionViewport.top = bounds.top.toInt()
+        selectionViewport.bottom = (bounds.bottom - overlayPx).toInt().coerceAtLeast(selectionViewport.top)
+    }
+    val cardTop by animateDpAsState(
+        targetValue = if (editingChrome) 0.dp else headerDp,
+        animationSpec = tween(320),
+        label = "note-card-top",
+    )
+    val cardInnerTop by animateDpAsState(
+        targetValue = if (editingChrome) headerDp else 12.dp,
+        animationSpec = tween(320),
+        label = "note-card-inner-top",
+    )
+    fun leaveEditing() {
+        titleFocused = false
+        formats.bodyFocused = false
+        formats.editingCell = false
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+    BackHandler {
+        if (editingChrome) leaveEditing() else viewModel.close(onBack)
+    }
+    CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
+    Box(
         modifier
             .fillMaxSize()
             .windowInsetsPadding(
-                WindowInsets.statusBars
-                    .union(WindowInsets.navigationBars)
-                    .union(WindowInsets.ime),
+                WindowInsets.statusBars.union(WindowInsets.navigationBars),
             ),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            IconButton(onClick = { viewModel.close(onBack) }) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Назад")
-            }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = viewModel::undo, enabled = canUndo && current != null) {
-                Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Отменить")
-            }
-            IconButton(onClick = viewModel::redo, enabled = canRedo && current != null) {
-                Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Вернуть")
-            }
-            IconButton(onClick = { confirmDelete = true }) {
-                Icon(Icons.Outlined.Delete, contentDescription = "Удалить", tint = MaterialTheme.colorScheme.error)
-            }
-        }
         if (current == null) {
-            Text("Открываю…", modifier = Modifier.padding(20.dp), fontFamily = NotesFont)
+            Text("Открываю…", modifier = Modifier.padding(20.dp).align(Alignment.Center), fontFamily = NotesFont)
         } else {
             val flow = remember(current.document) { NoteDocuments.flow(current.document) }
             val structure = remember(flow) { flow.count { it.kind == BlockKind.TABLE } to flow.size }
@@ -259,6 +341,39 @@ fun EditorScreen(
                     runCatching { requesters[index].requestFocus() }
                 }
             }
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = cardTop)
+                    .padding(horizontal = 14.dp)
+                    .layerBackdrop(backdrop)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 16.dp)
+                    .padding(top = cardInnerTop, bottom = 12.dp),
+            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    noteStampCaption(current.createdAt, current.updatedAt),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NotesMuted,
+                    fontFamily = NotesFont,
+                    maxLines = 1,
+                )
+                if (current.audioPath != null) {
+                    Text(
+                        "Голосовая заметка",
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(NotesPurple.copy(alpha = 0.12f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        color = NotesPurple,
+                        fontFamily = NotesFont,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
             BasicTextField(
                 value = current.title,
                 onValueChange = { raw ->
@@ -267,8 +382,8 @@ fun EditorScreen(
                     if ('\n' in raw) focusFirstTextBlock()
                 },
                 readOnly = unreadable,
-                singleLine = false,
-                maxLines = 3,
+                singleLine = true,
+                maxLines = 1,
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
                     autoCorrectEnabled = true,
@@ -282,29 +397,30 @@ fun EditorScreen(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
+                    .padding(top = 8.dp)
+                    .onFocusChanged { titleFocused = it.isFocused },
             )
-            val edited = lastEditedCaption(current.createdAt, current.updatedAt)
-            if (edited != null) {
-                Text(
-                    edited,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = NotesMuted,
-                    fontFamily = NotesFont,
-                )
-            }
             Spacer(Modifier.height(8.dp))
             BoxWithConstraints(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .onGloballyPositioned { coordinates ->
-                        val bounds = coordinates.boundsInWindow()
-                        selectionViewport.top = bounds.top.toInt()
-                        selectionViewport.bottom = bounds.bottom.toInt()
+                        bodyBounds = coordinates.boundsInWindow()
                     },
             ) {
+                if (showAi && current.ai != null) {
+                    AiNotePane(
+                        view = current.ai,
+                        reminders = allReminders.filter { it.noteId == current.id },
+                        onTodo = viewModel::setTodoDone,
+                        onSave = viewModel::saveAi,
+                        onEditNote = { showAi = false },
+                        onUpdateReminder = remindersVm::update,
+                        onDeleteReminder = remindersVm::delete,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
                 val minBody = maxHeight
                 val noteNow = rememberUpdatedState(current)
                 val viewModelNow = rememberUpdatedState(viewModel)
@@ -422,57 +538,164 @@ fun EditorScreen(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(24.dp))
+                        val imeDp = with(density) { WindowInsets.ime.getBottom(density).toDp() }
+                        val scrollTail = when {
+                            formats.bodyFocused || formats.editingCell ->
+                                with(density) { formatBarPx.toDp() } + imeDp + 16.dp
+                            titleFocused -> imeDp + 16.dp
+                            current.audioPath != null ->
+                                with(density) { playerPx.toDp() } + 16.dp
+                            else -> 24.dp
+                        }
+                        Spacer(Modifier.height(scrollTail))
                     }
                 }
                 }
-            }
-            if (current.audioPath != null) {
-                // The bar describes the open note. A session for a different note must not leak through.
-                val playback = if (player.noteId == current.id) {
-                    player
-                } else {
-                    PlaybackSnapshot.opening(current.id, current.title)
                 }
-                MiniPlayer(
-                    state = playback,
-                    active = true,
-                    onToggle = {
-                        val path = current.audioPath ?: return@MiniPlayer
-                        val sameSession = playback.engaged && playback.noteId == current.id
-                        if (sameSession) {
-                            val intent = Intent(context, PlaybackService::class.java).setAction(PlaybackService.ACTION_TOGGLE)
-                            context.startService(intent)
-                        } else {
-                            val intent = Intent(context, PlaybackService::class.java)
-                                .setAction(PlaybackService.ACTION_PLAY)
-                                .putExtra(PlaybackService.EXTRA_NOTE_ID, current.id)
-                                .putExtra(PlaybackService.EXTRA_PATH, path)
-                                .putExtra(PlaybackService.EXTRA_TITLE, current.title)
-                            ContextCompat.startForegroundService(context, intent)
-                        }
-                    },
-                    onSeek = { fraction ->
-                        if (playback.engaged && playback.noteId == current.id) {
-                            viewModel.player.seekFraction(fraction)
-                        }
-                    },
-                    onShare = {
-                        val path = current.audioPath ?: return@MiniPlayer
-                        viewModel.player.share(context, path) { ok ->
-                            if (!ok) onToast("Не удалось подготовить запись")
-                        }
-                    },
-                )
             }
-            AnimatedVisibility(
-                visible = formats.bodyFocused || formats.editingCell,
-                enter = slideInVertically(animationSpec = tween(180)) { it } + fadeIn(tween(160)),
-                exit = slideOutVertically(animationSpec = tween(140)) { it } + fadeOut(tween(120)),
-            ) {
-                EditorFormatBar(formats)
             }
         }
+        if (current != null && current.audioPath != null && !formats.bodyFocused && !formats.editingCell) {
+            val playback = if (player.noteId == current.id) {
+                player
+            } else {
+                PlaybackSnapshot.opening(current.id, current.title)
+            }
+            NotePlayerBar(
+                state = playback,
+                onToggle = {
+                    val path = current.audioPath ?: return@NotePlayerBar
+                    val sameSession = playback.engaged && playback.noteId == current.id
+                    if (sameSession) {
+                        val intent = Intent(context, PlaybackService::class.java).setAction(PlaybackService.ACTION_TOGGLE)
+                        context.startService(intent)
+                    } else {
+                        val intent = Intent(context, PlaybackService::class.java)
+                            .setAction(PlaybackService.ACTION_PLAY)
+                            .putExtra(PlaybackService.EXTRA_NOTE_ID, current.id)
+                            .putExtra(PlaybackService.EXTRA_PATH, path)
+                            .putExtra(PlaybackService.EXTRA_TITLE, current.title)
+                        ContextCompat.startForegroundService(context, intent)
+                    }
+                },
+                onSeek = { fraction ->
+                    if (playback.engaged && playback.noteId == current.id) {
+                        viewModel.player.seekFraction(fraction)
+                    }
+                },
+                onShare = {
+                    val path = current.audioPath ?: return@NotePlayerBar
+                    viewModel.player.share(context, path) { ok ->
+                        if (!ok) onToast("Не удалось подготовить запись")
+                    }
+                },
+                onVolume = viewModel.player::setVolume,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .onSizeChanged { playerPx = it.height },
+            )
+        }
+        AnimatedVisibility(
+            visible = formats.bodyFocused || formats.editingCell,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .imePadding(),
+            enter = slideInVertically(animationSpec = tween(180)) { it } + fadeIn(tween(160)),
+            exit = slideOutVertically(animationSpec = tween(140)) { it } + fadeOut(tween(120)),
+        ) {
+            EditorFormatBar(
+                formats,
+                modifier = Modifier.onSizeChanged { formatBarPx = it.height },
+            )
+        }
+        if (formats.bodyFocused || formats.editingCell) {
+            val formatDp = with(density) { formatBarPx.toDp() }
+            val imeDp = with(density) { WindowInsets.ime.getBottom(density).toDp() }
+            Row(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 22.dp, bottom = formatDp + imeDp + 10.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                GlassRoundButton(Icons.AutoMirrored.Outlined.Undo, "Отменить", viewModel::undo, enabled = canUndo, size = 40.dp, tint = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.width(8.dp))
+                GlassRoundButton(Icons.AutoMirrored.Outlined.Redo, "Вернуть", viewModel::redo, enabled = canRedo, size = 40.dp, tint = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+        EditorHeader(
+            title = current?.title.orEmpty(),
+            notes = notes,
+            noteId = noteId,
+            showAi = showAi,
+            aiBusy = aiBusy,
+            onBack = {
+                if (editingChrome) leaveEditing() else viewModel.close(onBack)
+            },
+            onPick = { id -> viewModel.close { onOpenNote(id) } },
+            onText = { showAi = false },
+            onAi = {
+                if (current?.ai != null) showAi = true else viewModel.askAi()
+            },
+            onDelete = { confirmDelete = true },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { headerPx = it.height },
+            chromeProgress = 1f - expand,
+        )
+        val showAudioButton = current != null &&
+            current.audioPath == null &&
+            !importing &&
+            !showAi &&
+            !formats.bodyFocused &&
+            !formats.editingCell
+        if (showAudioButton) {
+            ImportAudioButton(
+                onClick = { audioPicker.launch("audio/*") },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 22.dp, bottom = 22.dp),
+            )
+        }
+        if (importing) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = NotesPurple)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Расшифровка аудио…", fontFamily = NotesFont)
+                }
+            }
+        }
+    }
+    }
+    val offered = proposal
+    if (offered != null) {
+        AiProposalDialog(
+            actions = offered,
+            onApply = {
+                showAi = true
+                viewModel.applyProposal()
+            },
+            onDismiss = viewModel::dismissProposal,
+        )
+    }
+    val prompt = aiPrompt
+    if (prompt != null) {
+        AiConsentDialog(
+            needKey = prompt == EditorViewModel.AiPrompt.KEY,
+            onSubmit = viewModel::submitAiPrompt,
+            onDismiss = viewModel::dismissAiPrompt,
+        )
     }
     if (confirmDelete) {
         AppDialog(
@@ -783,6 +1006,17 @@ private fun listStartFor(flow: List<NoteBlock>, index: Int): Int {
     return ListAutoFormat.continuationStart(text)
 }
 
+internal fun noteStampCaption(
+    createdAt: Long,
+    updatedAt: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val edited = updatedAt > createdAt + 1_500L
+    val stamp = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+        .format(Instant.ofEpochMilli(if (edited) updatedAt else createdAt).atZone(zone))
+    return if (edited) "последнее изменение: $stamp" else "создано: $stamp"
+}
+
 internal fun lastEditedCaption(
     createdAt: Long,
     updatedAt: Long,
@@ -832,6 +1066,85 @@ internal fun revealCaretDelta(
     if (viewport <= 0) return 0
     val hidden = caretBottom + marginPx - (scrollValue + viewport)
     return hidden.coerceAtLeast(0)
+}
+
+@Composable
+private fun TextAiSwitch(showAi: Boolean, onChange: (Boolean) -> Unit) {
+    Box(
+        Modifier
+            .padding(end = 2.dp)
+            .width(116.dp)
+            .height(32.dp)
+            .border(2.dp, NotesPurple, CircleShape)
+            .padding(3.dp),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val half = maxWidth / 2
+            val slide by animateDpAsState(
+                targetValue = if (showAi) half else 0.dp,
+                animationSpec = tween(300),
+                label = "text-ai",
+            )
+            Box(
+                Modifier
+                    .offset(x = slide)
+                    .width(half)
+                    .fillMaxHeight()
+                    .background(NotesPurple, CircleShape),
+            )
+            Row(Modifier.fillMaxSize()) {
+                TextAiHalf("Текст", selected = !showAi, Modifier.weight(1f)) { onChange(false) }
+                TextAiHalf("ИИ", selected = showAi, Modifier.weight(1f)) { onChange(true) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextAiHalf(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+            fontFamily = NotesFont,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+        )
+    }
+}
+
+@Composable
+private fun ImportAudioButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LiquidGlassPlate(
+        modifier = modifier.size(60.dp),
+        shape = CircleShape,
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.MusicNote, contentDescription = "Добавить аудио", tint = NotesPurple)
+        }
+    }
 }
 
 private fun sharedPrefix(left: String, right: String): Int {

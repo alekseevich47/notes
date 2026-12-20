@@ -208,8 +208,8 @@ fun SelectionActionsPopup(
 
 /**
  * Shared chrome for the selection menu and the one-button paste bubble.
- * [reserve] is the plate used to decide above/below and the horizontal center.
- * An empty reserve follows the plate that is on screen.
+ * [reserve] clamps the horizontal center across pages. Above/below follows
+ * the plate on screen. An empty reserve follows that plate for width too.
  */
 @Composable
 private fun SelectionBubble(
@@ -222,6 +222,8 @@ private fun SelectionBubble(
 ) {
     val density = LocalDensity.current
     val gapPx = with(density) { 10.dp.roundToPx() }
+    // Handles hang below the line; keep enough room to grab them.
+    val gapBelowPx = with(density) { MenuGapBelow.roundToPx() }
     val marginPx = with(density) { MenuScreenMargin.roundToPx() }
     val shadowRoom = softShadowRoom(10.dp)
     val shadowPadPx = with(density) { shadowRoom.roundToPx() }
@@ -248,6 +250,7 @@ private fun SelectionBubble(
                     reserve = reserve.size,
                     viewportTop = view?.top ?: 0,
                     viewportBottom = view?.bottom ?: windowSize.height,
+                    gapBelowPx = gapBelowPx,
                 )
             }
         },
@@ -308,6 +311,7 @@ fun PasteActionPopup(anchor: Rect, onPaste: () -> Unit, onDismiss: () -> Unit) {
 }
 
 private val MenuScreenMargin = 8.dp
+private val MenuGapBelow = 28.dp
 private val OverflowRowHeight = 48.dp
 private val BackRowHeight = 48.dp
 private val OverflowDividerHeight = 0.6.dp
@@ -354,9 +358,10 @@ private class PlateReserve {
 private val emptyPlateReserve = PlateReserve()
 
 /**
- * Places the plate so the horizontal center and the edge nearest the text stay
- * put when the page changes. [reserve] is the larger page, without shadow padding.
- * Above or below is chosen from that height, not from the page on screen.
+ * Places the plate so the horizontal center stays put when the page changes.
+ * [reserve] width clamps that center; above/below uses the page on screen.
+ * Prefer above the visible selection, else below; if neither fits, pin under
+ * the viewport top (selection covers the editor).
  */
 internal fun placeSelectionMenu(
     anchorBounds: IntRect,
@@ -399,21 +404,19 @@ internal fun placeSelectionMenu(
     val selBottomWin = anchorBounds.top + selBottom
     val viewTop = viewportTop
     val viewBottom = if (viewportBottom > viewportTop) viewportBottom else windowSize.height
-    val reservedHeight = reserved.height
+    val visibleTop = max(selTopWin, viewTop.toFloat())
+    val visibleBottom = min(selBottomWin, viewBottom.toFloat())
     val plateTop = when {
         selBottomWin < viewTop -> (viewTop + marginPx).toFloat()
         selTopWin > viewBottom -> (viewBottom - marginPx - plateHeight).toFloat()
         else -> {
-            val aboveTop = max(selTopWin, viewTop.toFloat()) - gapPx - reservedHeight
-            if (aboveTop >= viewTop + marginPx) {
-                max(selTopWin, viewTop.toFloat()) - gapPx - plateHeight
-            } else {
-                val belowTop = min(selBottomWin, viewBottom.toFloat()) + gapBelowPx
-                if (belowTop + reservedHeight <= viewBottom - marginPx) {
-                    belowTop
-                } else {
-                    (viewTop + marginPx).toFloat()
-                }
+            val fitsAbove = visibleTop - gapPx - plateHeight >= viewTop + marginPx
+            val belowTop = visibleBottom + gapBelowPx
+            val fitsBelow = belowTop + plateHeight <= viewBottom - marginPx
+            when {
+                fitsAbove -> visibleTop - gapPx - plateHeight
+                fitsBelow -> belowTop
+                else -> (viewTop + marginPx).toFloat()
             }
         }
     }
