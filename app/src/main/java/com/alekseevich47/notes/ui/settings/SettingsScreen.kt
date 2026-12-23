@@ -73,9 +73,11 @@ import com.alekseevich47.notes.ui.components.LiquidGlassPlate
 import com.alekseevich47.notes.ui.components.ModelActivityBadge
 import com.alekseevich47.notes.ui.components.PinDialog
 import com.alekseevich47.notes.ui.legal.TermsDialog
+import com.alekseevich47.notes.ui.theme.NotesDangerDeep
 import com.alekseevich47.notes.ui.theme.NotesFont
 import com.alekseevich47.notes.ui.theme.NotesPurple
 import com.alekseevich47.notes.ui.theme.WallpaperCatalog
+import com.alekseevich47.notes.ui.theme.isLightNotesTheme
 
 @Composable
 fun SettingsScreen(
@@ -232,6 +234,7 @@ fun SettingsScreen(
                 viewModel.setStack(if (index == 1) NotesPrefs.STACK_V4 else NotesPrefs.STACK_V3)
             },
             modifier = Modifier.fillMaxWidth(),
+            thumbColor = if (isLightNotesTheme()) Color.White else NotesPurple.copy(alpha = 0.88f),
         )
         Text(
             if (stack == NotesPrefs.STACK_V4) {
@@ -806,9 +809,7 @@ private fun ModelCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .padding(14.dp),
+            .padding(vertical = 6.dp),
     ) {
         Text(card.kind.title, fontFamily = NotesFont, fontWeight = FontWeight.SemiBold)
         Text(card.kind.detail, fontFamily = NotesFont, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -849,12 +850,35 @@ private fun ModelCard(
 
 @Composable
 private fun ActionText(label: String, onClick: () -> Unit) {
-    AppGlassAction(label, onClick, modifier = Modifier.padding(vertical = 4.dp))
+    SettingsAction(label, onClick, modifier = Modifier.padding(vertical = 4.dp))
 }
 
 @Composable
 private fun RowScope.RowAction(label: String, onClick: () -> Unit) {
-    AppGlassAction(label, onClick)
+    SettingsAction(label, onClick)
+}
+
+@Composable
+private fun SettingsAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val light = isLightNotesTheme()
+    val destructive = label.startsWith("Удалить")
+    AppGlassAction(
+        label = label,
+        onClick = onClick,
+        modifier = modifier,
+        destructive = destructive && !light,
+        emphasized = !light && !destructive,
+        plain = light,
+        labelColor = when {
+            !light -> Color.Unspecified
+            destructive -> NotesDangerDeep
+            else -> Color.Black
+        },
+    )
 }
 
 @Composable

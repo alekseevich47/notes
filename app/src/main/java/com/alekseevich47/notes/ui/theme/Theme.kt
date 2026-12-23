@@ -27,6 +27,10 @@ val NotesInk = Color(0xFF1B1430)
 val NotesMuted = Color(0xFF7A728C)
 val NotesBg = Color(0xFFEDE6FA)
 val NotesDanger = Color(0xFFD14343)
+val NotesDangerDeep = Color(0xFF8E1B1B)
+
+@Composable
+fun isLightNotesTheme(): Boolean = LocalWallpaper.current.id.theme == ThemeMode.LIGHT
 
 val NotesFont = FontFamily(
     Font(R.font.manrope_400, FontWeight.Normal),

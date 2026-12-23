@@ -198,6 +198,8 @@ internal fun RichNoteEditor(
     val density = LocalDensity.current
     val view = LocalView.current
     var textCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var caretCovered by remember { mutableStateOf(false) }
+    val selectionViewport = LocalSelectionViewport.current
     var menuOverflow by remember { mutableStateOf(false) }
     var pasteAnchor by remember { mutableStateOf<Rect?>(null) }
     val pasteGuard = remember { intArrayOf(0) }
@@ -373,7 +375,7 @@ internal fun RichNoteEditor(
             return
         }
         stashCopy(field.text, start, end)
-        hideMenu()
+        collapseSelection()
     }
 
     fun cutSelection() {
@@ -445,6 +447,15 @@ internal fun RichNoteEditor(
         return Rect(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y)
     }
 
+    fun refreshCaretCover() {
+        val viewport = selectionViewport ?: run {
+            caretCovered = false
+            return
+        }
+        val caret = rectInWindow(field.selection.end)
+        caretCovered = caret != null && caret.bottom > viewport.bottom + 1f
+    }
+
     fun extendActiveEdge(dy: Float) {
         val result = layout ?: return
         if (!menuState.dragging) return
@@ -470,6 +481,7 @@ internal fun RichNoteEditor(
         }
     }
     SideEffect {
+        refreshCaretCover()
         surface.register(
             blockIndex,
             BlockSurfaceHandlers(
@@ -623,6 +635,10 @@ internal fun RichNoteEditor(
                 LocalTextSelectionColors provides selectionColors,
             ) {
             HideSystemTextToolbar(toolbar) {
+                HideSystemMagnifier(
+                    coordinates = { textCoordinates },
+                    active = blockFocused,
+                )
                 applyIncoming = incoming@{ next ->
                     if (readOnly) return@incoming
                     val previous = field.text
@@ -693,7 +709,12 @@ internal fun RichNoteEditor(
                     }
                     fieldNow.current = field
                     if (resolvedText != previous) {
-                        if (blockFocused) pendingReveal = true
+                        if (blockFocused) {
+                            pendingReveal = true
+                            formats.caretToken++
+                        }
+                    } else if (selectionMoved && blockFocused) {
+                        formats.caretToken++
                     }
                     if (selection != previousSelection) {
                         menuState.onSelectionChanged(previousSelection, selection)
@@ -753,6 +774,7 @@ internal fun RichNoteEditor(
                         ) {
                             layout = result
                         }
+                        refreshCaretCover()
                         scheduleReveal(result)
                     },
                     modifier = Modifier
@@ -763,7 +785,10 @@ internal fun RichNoteEditor(
                                 event.key == Key.Backspace &&
                                 backspaceAtStart()
                         }
-                        .onGloballyPositioned { textCoordinates = it }
+                        .onGloballyPositioned {
+                            textCoordinates = it
+                            refreshCaretCover()
+                        }
                         .focusRequester(focusRequester)
                         .onFocusChanged {
                             blockFocused = it.isFocused
@@ -794,7 +819,7 @@ internal fun RichNoteEditor(
                     // Caret hold covers the double-tap window; a ranged selection
                     // must never show the insertion caret beside the handles.
                     cursorBrush = SolidColor(
-                        if (!field.selection.collapsed) Color.Transparent else NotesPurple,
+                        if (!field.selection.collapsed || caretCovered) Color.Transparent else NotesPurple,
                     ),
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,

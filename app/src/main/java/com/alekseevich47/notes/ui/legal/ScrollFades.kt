@@ -7,43 +7,50 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 
 /**
- * 12.dp plate-colored fades on the scroll viewport. Drawn in the same pass as the
- * content, so the list under the dialog is not recomposed while the text moves.
+ * Dissolves scrolled text into the dialog plate at the edges that still hide
+ * lines. Alpha masking keeps the glass readable; a painted plate fade left a
+ * white glow on the light theme.
  */
 @Composable
-internal fun Modifier.scrollEdgeFades(scroll: ScrollState, color: Color): Modifier {
+internal fun Modifier.scrollEdgeFades(scroll: ScrollState, @Suppress("UNUSED_PARAMETER") color: Color): Modifier {
     val showTop by remember(scroll) { derivedStateOf { scroll.canScrollBackward } }
     val showBottom by remember(scroll) { derivedStateOf { scroll.canScrollForward } }
-    return drawWithContent {
-        drawContent()
-        val fadePx = 12.dp.toPx()
-        if (showTop && fadePx < size.height) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(color, color.copy(alpha = 0f)),
-                    startY = 0f,
-                    endY = fadePx,
-                ),
-                size = Size(size.width, fadePx),
-            )
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawRect(Color.Transparent, blendMode = BlendMode.Clear)
+            drawContent()
+            val fadePx = 28.dp.toPx()
+            if (fadePx <= 0f || fadePx >= size.height) return@drawWithContent
+            if (showTop) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, Color.Black),
+                        startY = 0f,
+                        endY = fadePx,
+                    ),
+                    size = androidx.compose.ui.geometry.Size(size.width, fadePx),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (showBottom) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Black, Color.Transparent),
+                        startY = size.height - fadePx,
+                        endY = size.height,
+                    ),
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fadePx),
+                    size = androidx.compose.ui.geometry.Size(size.width, fadePx),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
         }
-        if (showBottom && fadePx < size.height) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(color.copy(alpha = 0f), color),
-                    startY = size.height - fadePx,
-                    endY = size.height,
-                ),
-                topLeft = Offset(0f, size.height - fadePx),
-                size = Size(size.width, fadePx),
-            )
-        }
-    }
 }

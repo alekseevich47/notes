@@ -15,14 +15,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,12 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +59,7 @@ import com.alekseevich47.notes.ui.components.LocalAppBackdrop
 import com.alekseevich47.notes.ui.components.liquidGlass
 import com.styropyr0.prismal.components.PrismalTextMagnifierHost
 import com.alekseevich47.notes.ui.components.formatDay
+import com.alekseevich47.notes.ui.editor.HideSystemMagnifier
 import com.alekseevich47.notes.ui.editor.SpoilerPreview
 import com.alekseevich47.notes.ui.editor.noteCardContentDescription
 import com.alekseevich47.notes.ui.theme.NotesFont
@@ -97,7 +88,6 @@ fun NotesListScreen(
     }
     val fabBottom by animateDpAsState(134.dp + bottomInset, tween(240), label = "list-fab")
     val listState = rememberLazyListState()
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -130,6 +120,7 @@ fun NotesListScreen(
                 val searchBackdrop = LocalAppBackdrop.current
                 if (searchBackdrop != null) {
                     PrismalTextMagnifierHost(backdrop = searchBackdrop, modifier = Modifier.weight(1f)) {
+                        HideSystemMagnifier(active = true)
                         SearchField(
                             query = query,
                             onQuery = onQuery,
@@ -181,11 +172,7 @@ fun NotesListScreen(
                     state = listState,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .notesListEdgeDissolve(
-                            listState = listState,
-                            bottomClearance = 88.dp + navBottom + bottomInset,
-                        ),
+                        .fillMaxWidth(),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 140.dp + bottomInset),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -338,50 +325,4 @@ private fun NoteCard(
 
 private fun rangeLabel(range: DayRange): String {
     return if (range.start == range.end) formatDay(range.start) else formatDay(range.start) + " — " + formatDay(range.end)
-}
-
-/**
- * Dissolves notes into the wallpaper as they approach the list edges.
- * Alpha masking keeps the photo background visible; a painted overlay would not.
- */
-@Composable
-private fun Modifier.notesListEdgeDissolve(
-    listState: LazyListState,
-    bottomClearance: Dp,
-    topFade: Dp = 40.dp,
-    bottomFade: Dp = 56.dp,
-): Modifier {
-    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val height = size.height
-            if (height <= 0f) return@drawWithContent
-            val topFadePx = topFade.toPx().coerceAtMost(height / 2f)
-            val bottomFadePx = bottomFade.toPx().coerceAtMost(height / 2f)
-            val topStrength = when {
-                !listState.canScrollBackward -> 0f
-                listState.firstVisibleItemIndex > 0 -> 1f
-                else -> (listState.firstVisibleItemScrollOffset / topFadePx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-            }
-            val bottomStrength = if (listState.canScrollForward) 1f else 0f
-            if (topStrength <= 0f && bottomStrength <= 0f) return@drawWithContent
-            val clearancePx = bottomClearance.toPx().coerceAtLeast(0f)
-            val bottomFadeEnd = (height - clearancePx).coerceIn(bottomFadePx, height)
-            val bottomFadeStart = (bottomFadeEnd - bottomFadePx).coerceAtLeast(topFadePx)
-            val topStop = (topFadePx / height).coerceIn(0.001f, 0.49f)
-            val bottomStartStop = (bottomFadeStart / height).coerceIn(topStop + 0.001f, 0.998f)
-            val bottomEndStop = (bottomFadeEnd / height).coerceIn(bottomStartStop + 0.001f, 1f)
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0f to Color.Black.copy(alpha = 1f - topStrength),
-                        topStop to Color.Black,
-                        bottomStartStop to Color.Black,
-                        bottomEndStop to Color.Black.copy(alpha = 1f - bottomStrength),
-                        1f to Color.Black.copy(alpha = 1f - bottomStrength),
-                    ),
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-        }
 }

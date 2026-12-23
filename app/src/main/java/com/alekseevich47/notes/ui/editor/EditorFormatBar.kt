@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,6 +56,7 @@ import com.alekseevich47.notes.ui.theme.NotesPurple
 class NoteEditorController {
     var bodyFocused by mutableStateOf(false)
     var editingCell by mutableStateOf(false)
+    var aiEditing by mutableStateOf(false)
     var activeStyles by mutableStateOf(emptySet<MarkStyle>())
     var pendingOn by mutableStateOf(emptySet<MarkStyle>())
     var pendingOff by mutableStateOf(emptySet<MarkStyle>())
@@ -116,30 +118,23 @@ fun EditorFormatBar(
     controller: NoteEditorController,
     modifier: Modifier = Modifier,
 ) {
-    val divider = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-    val plate = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
     val shown = (controller.activeStyles + controller.pendingOn) - controller.pendingOff
-    ColumnBar(plate, divider, modifier) {
+    ColumnBar(modifier) {
         // Read lambdas at click time: SideEffect in the editor refreshes them
         // without notifying this bar when activeStyles/listActive stay unchanged
         // (empty note, caret only). Capturing controller.bold here freezes {}.
         FormatIcon(Icons.Outlined.FormatBold, "Жирный", MarkStyle.BOLD in shown) { controller.bold() }
-        BarDivider(divider)
         FormatIcon(Icons.Outlined.FormatItalic, "Курсив", MarkStyle.ITALIC in shown) { controller.italic() }
         FormatIcon(FormatStrikeS, "Зачёркнутый", MarkStyle.STRIKE in shown) { controller.strike() }
         FormatIcon(Icons.Outlined.FormatUnderlined, "Подчёркнутый", MarkStyle.UNDERLINE in shown) { controller.underline() }
         FormatIcon(Icons.Outlined.VisibilityOff, "Скрытый", MarkStyle.HIDDEN in shown) { controller.hidden() }
-        BarDivider(divider)
         FormatIcon(FormatTableGrid, "Таблица", active = false) { controller.table() }
-        BarDivider(divider)
         FormatIcon(Icons.Outlined.FormatListBulleted, "Список", controller.listActive) { controller.list() }
     }
 }
 
 @Composable
 private fun ColumnBar(
-    plate: Color,
-    divider: Color,
     modifier: Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -149,23 +144,13 @@ private fun ColumnBar(
             .padding(horizontal = 14.dp, vertical = 8.dp)
             .liquidGlass(RoundedCornerShape(24.dp))
             .horizontalScroll(androidx.compose.foundation.rememberScrollState())
-            .height(52.dp)
-            .padding(horizontal = 6.dp),
+            .height(48.dp)
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         content()
     }
-}
-
-@Composable
-private fun BarDivider(color: Color) {
-    Box(
-        Modifier
-            .padding(vertical = 14.dp)
-            .width(1.dp)
-            .fillMaxHeight()
-            .background(color),
-    )
 }
 
 @Composable
@@ -180,7 +165,8 @@ private fun RowScope.FormatIcon(
         label = label,
         onClick = onClick,
         tint = if (active) NotesPurple else MaterialTheme.colorScheme.onSurface,
-        size = 44.dp,
+        size = 38.dp,
+        iconSize = 20.dp,
     )
 }
 

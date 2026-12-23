@@ -28,7 +28,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.alekseevich47.notes.ui.components.liquidGlass
 import com.alekseevich47.notes.ui.theme.NotesFont
-import com.alekseevich47.notes.ui.theme.NotesPurple
+import com.alekseevich47.notes.ui.theme.isLightNotesTheme
 
 @Composable
 internal fun InfoDialog(
@@ -96,9 +96,13 @@ internal fun InfoDialog(
 
 @Composable
 internal fun LegalActionButton(label: String, onClick: () -> Unit) {
+    val light = isLightNotesTheme()
     com.alekseevich47.notes.ui.components.AppGlassAction(
         label = label,
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
+        emphasized = !light,
+        plain = light,
+        labelColor = if (light) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
     )
 }

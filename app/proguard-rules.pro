@@ -18,5 +18,16 @@
 -dontwarn okhttp3.**
 -dontwarn org.conscrypt.**
 
+# Compose 1.9 wraps the platform magnifier in a delegating node. Release builds
+# silence that node by field name so the glass loupe is the only one on screen.
+-keepclassmembers class androidx.compose.foundation.MagnifierNode {
+    androidx.compose.foundation.PlatformMagnifierFactory platformMagnifierFactory;
+    androidx.compose.foundation.PlatformMagnifier magnifier;
+}
+-keepclassmembers class androidx.compose.foundation.text.input.internal.selection.TextFieldMagnifierNodeImpl28 {
+    androidx.compose.foundation.MagnifierNode magnifierNode;
+}
+-keep class com.alekseevich47.notes.ui.editor.SystemMagnifierSilence { *; }
+
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile

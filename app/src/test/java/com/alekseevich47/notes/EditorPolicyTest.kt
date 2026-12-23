@@ -115,6 +115,14 @@ class EditorPolicyTest {
                 tableMenuOpen = true,
             ),
         )
+        assertFalse(
+            shouldClearFocusAfterImeHide(
+                wasShown = true,
+                visible = false,
+                dialogOpen = false,
+                aiEditing = true,
+            ),
+        )
         assertTrue(
             shouldDismissTableMenuOnImeHide(
                 wasShown = true,

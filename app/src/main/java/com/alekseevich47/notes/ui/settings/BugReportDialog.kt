@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,7 +40,11 @@ import androidx.compose.material3.Text
 import com.alekseevich47.notes.ui.components.AppGlassAction
 import com.alekseevich47.notes.ui.components.AppGlassIconButton
 import com.alekseevich47.notes.ui.components.AppGlassToggle
+import com.alekseevich47.notes.ui.components.LocalAppBackdrop
 import com.alekseevich47.notes.ui.components.liquidGlass
+import com.alekseevich47.notes.ui.editor.HideSystemMagnifier
+import com.alekseevich47.notes.ui.editor.PlainSelectionField
+import com.styropyr0.prismal.components.PrismalTextMagnifierHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -59,12 +62,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -87,9 +90,11 @@ import com.alekseevich47.notes.data.report.BugReportForm
 import com.alekseevich47.notes.data.report.BugReportMail
 import com.alekseevich47.notes.data.report.BugReportMailer
 import com.alekseevich47.notes.data.report.BugReportValidity
+import com.alekseevich47.notes.R
 import com.alekseevich47.notes.ui.legal.TermsDialog
 import com.alekseevich47.notes.ui.theme.NotesFont
 import com.alekseevich47.notes.ui.theme.NotesPurple
+import com.alekseevich47.notes.ui.theme.isLightNotesTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -125,6 +130,8 @@ fun BugReportDialog(
     val shotScroll = rememberScrollState()
     val canSend = !sending &&
         BugReportForm(name, description).validate() == BugReportValidity.ok
+    val light = isLightNotesTheme()
+    val fieldFill = if (light) Color(0xFFFBFBFC) else MaterialTheme.colorScheme.surfaceVariant
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
@@ -182,6 +189,8 @@ fun BugReportDialog(
                 )
                 .padding(12.dp),
         ) {
+            val reportBackdrop = LocalAppBackdrop.current
+            val plate: @Composable () -> Unit = {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -213,7 +222,7 @@ fun BugReportDialog(
                 ) {
                     FieldLabel("Ваше имя")
                     Spacer(Modifier.height(6.dp))
-                    BasicTextField(
+                    PlainSelectionField(
                         value = name,
                         onValueChange = { value ->
                             name = oneLine(value, BugReportMail.NAME_MAX)
@@ -224,30 +233,23 @@ fun BugReportDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                             fontFamily = NotesFont,
                         ),
-                        cursorBrush = SolidColor(NotesPurple),
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Words,
                             imeAction = ImeAction.Next,
                         ),
-                        modifier = fieldModifier(),
-                        decorationBox = { inner ->
-                            Box {
-                                if (name.isEmpty()) {
-                                    Text(
-                                        "Как к вам обращаться",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontFamily = NotesFont,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                inner()
-                            }
-                        },
+                        placeholder = "Как к вам обращаться",
+                        modifier = fieldModifier(fieldFill),
                     )
                     Spacer(Modifier.height(14.dp))
                     FieldLabel("Что случилось")
+                    Text(
+                        "не менее 10 символов",
+                        fontFamily = NotesFont,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     Spacer(Modifier.height(6.dp))
-                    BasicTextField(
+                    PlainSelectionField(
                         value = description,
                         onValueChange = { value ->
                             description = if (value.length <= BugReportMail.TEXT_MAX) {
@@ -261,24 +263,11 @@ fun BugReportDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                             fontFamily = NotesFont,
                         ),
-                        cursorBrush = SolidColor(NotesPurple),
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
                         ),
-                        modifier = fieldModifier().heightIn(min = 120.dp),
-                        decorationBox = { inner ->
-                            Box {
-                                if (description.isEmpty()) {
-                                    Text(
-                                        "Опишите, что вы делали и что пошло не так",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontFamily = NotesFont,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                inner()
-                            }
-                        },
+                        placeholder = "Опишите, что вы делали и что пошло не так",
+                        modifier = fieldModifier(fieldFill).heightIn(min = 120.dp),
                     )
                     val counted = description.trim().length
                     Text(
@@ -297,6 +286,12 @@ fun BugReportDialog(
                     )
                     Spacer(Modifier.height(14.dp))
                     FieldLabel("Скриншоты (по желанию)")
+                    Text(
+                        "не более 5 изображений",
+                        fontFamily = NotesFont,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier
@@ -317,11 +312,13 @@ fun BugReportDialog(
                             }
                         }
                         val room = shots.size < BugReportMail.MAX_SHOTS
-                        Text(
-                            "Прикрепить",
+                        Image(
+                            painter = painterResource(R.drawable.add_image),
+                            contentDescription = "Прикрепить",
                             modifier = Modifier
                                 .alpha(if (room && !sending) 1f else 0.4f)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable(
                                     enabled = room && !sending,
                                     role = Role.Button,
@@ -331,11 +328,7 @@ fun BugReportDialog(
                                             ActivityResultContracts.PickVisualMedia.ImageOnly,
                                         ),
                                     )
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            color = NotesPurple,
-                            fontFamily = NotesFont,
-                            fontWeight = FontWeight.SemiBold,
+                                },
                         )
                     }
                     Spacer(Modifier.height(16.dp))
@@ -377,8 +370,10 @@ fun BugReportDialog(
                     )
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AppGlassAction("Отмена", onDismiss, enabled = !sending, emphasized = false)
@@ -418,6 +413,9 @@ fun BugReportDialog(
                             }
                         },
                         enabled = canSend,
+                        emphasized = !light,
+                        plain = light,
+                        labelColor = if (light) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
                     )
                 }
                 Text(
@@ -427,6 +425,15 @@ fun BugReportDialog(
                     fontFamily = NotesFont,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            }
+            if (reportBackdrop != null) {
+                PrismalTextMagnifierHost(backdrop = reportBackdrop, modifier = Modifier.fillMaxSize()) {
+                    HideSystemMagnifier(active = true)
+                    plate()
+                }
+            } else {
+                plate()
             }
         }
     }
@@ -446,11 +453,11 @@ private fun FieldLabel(text: String) {
 }
 
 @Composable
-private fun fieldModifier(): Modifier {
+private fun fieldModifier(fill: Color): Modifier {
     return Modifier
         .fillMaxWidth()
         .clip(RoundedCornerShape(14.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant)
+        .background(fill)
         .padding(horizontal = 14.dp, vertical = 12.dp)
 }
 
@@ -495,7 +502,7 @@ private fun ShotThumb(image: ImageBitmap?, onRemove: () -> Unit) {
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(RoundedCornerShape(12.dp)),
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
             )
         } else {
             Box(

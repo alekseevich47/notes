@@ -295,6 +295,34 @@ private fun SelectionBubble(
 }
 
 @Composable
+fun PlainSelectionActionsPopup(
+    startHandle: Rect,
+    endHandle: Rect,
+    canPaste: Boolean,
+    onCut: () -> Unit,
+    onCopy: () -> Unit,
+    onPaste: () -> Unit,
+    onDismiss: () -> Unit,
+    menuAlpha: () -> Float = { 1f },
+) {
+    SelectionBubble(
+        startHandle = startHandle,
+        endHandle = endHandle,
+        onDismiss = onDismiss,
+        menuAlpha = menuAlpha,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+        ) {
+            BubbleLabel("Вырезать", onCut)
+            BubbleLabel("Копировать", onCopy)
+            if (canPaste) BubbleLabel("Вставить", onPaste)
+        }
+    }
+}
+
+@Composable
 fun PasteActionPopup(anchor: Rect, onPaste: () -> Unit, onDismiss: () -> Unit) {
     SelectionBubble(
         startHandle = anchor,

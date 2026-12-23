@@ -868,6 +868,8 @@ private fun TableCellEditor(
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var textCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var caretCovered by remember { mutableStateOf(false) }
+    val selectionViewport = LocalSelectionViewport.current
     var menuOverflow by remember { mutableStateOf(false) }
     var linkDraft by remember { mutableStateOf<TextRange?>(null) }
     val scope = rememberCoroutineScope()
@@ -956,11 +958,6 @@ private fun TableCellEditor(
             onRequestUnlock()
         }
     }
-    val registerPaste = rememberUpdatedState(onRegisterPaste)
-    SideEffect { registerPaste.value { pasteIntoCell() } }
-    DisposableEffect(row, col) {
-        onDispose { registerPaste.value(null) }
-    }
     fun rectInWindow(offset: Int): Rect? {
         val result = layout ?: return null
         val coords = textCoordinates ?: return null
@@ -970,6 +967,22 @@ private fun TableCellEditor(
         val topLeft = coords.localToWindow(rect.topLeft)
         val bottomRight = coords.localToWindow(rect.bottomRight)
         return Rect(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y)
+    }
+    fun refreshCaretCover() {
+        val viewport = selectionViewport ?: run {
+            caretCovered = false
+            return
+        }
+        val caret = rectInWindow(field.selection.end)
+        caretCovered = caret != null && caret.bottom > viewport.bottom + 1f
+    }
+    val registerPaste = rememberUpdatedState(onRegisterPaste)
+    SideEffect {
+        registerPaste.value { pasteIntoCell() }
+        refreshCaretCover()
+    }
+    DisposableEffect(row, col) {
+        onDispose { registerPaste.value(null) }
     }
     fun extendActiveEdge(dy: Float) {
         val result = layout ?: return
@@ -1116,14 +1129,24 @@ private fun TableCellEditor(
             LocalTextSelectionColors provides selectionColors,
         ) {
         HideSystemTextToolbar(toolbar) {
+            HideSystemMagnifier(
+                coordinates = { textCoordinates },
+                active = focused,
+            )
             BasicTextField(
                 value = field,
                 readOnly = readOnly,
                 onValueChange = { commit(it) },
-                onTextLayout = { layout = it },
+                onTextLayout = {
+                    layout = it
+                    refreshCaretCover()
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onGloballyPositioned { textCoordinates = it }
+                    .onGloballyPositioned {
+                        textCoordinates = it
+                        refreshCaretCover()
+                    }
                     .focusRequester(focusRequester)
                     .onFocusChanged { state ->
                         if (state.isFocused) formats.caretToken++
@@ -1139,7 +1162,7 @@ private fun TableCellEditor(
                     .editorTapGestures(gestures),
                 textStyle = cellStyle,
                 cursorBrush = SolidColor(
-                    if (!field.selection.collapsed) Color.Transparent else NotesPurple,
+                    if (!field.selection.collapsed || caretCovered) Color.Transparent else NotesPurple,
                 ),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
@@ -1185,6 +1208,10 @@ private fun TableCellEditor(
                         val b = field.selection.max
                         if (a != b && (hiddenUnlocked || !HiddenText.cursorInside(marks, a, b))) {
                             stashCopy(field.text, a, b)
+                            val old = field.selection
+                            field = field.copy(selection = TextRange(old.end))
+                            menuState.onSelectionChanged(old, field.selection)
+                            toolbar.dismissQuietly()
                         } else if (!hiddenUnlocked) {
                             onRequestUnlock()
                         }

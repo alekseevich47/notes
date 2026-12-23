@@ -55,7 +55,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -124,6 +124,7 @@ import com.styropyr0.prismal.sources.prismalGlassLayer
 import com.alekseevich47.notes.ui.components.PinDialog
 import com.alekseevich47.notes.ui.components.TableSizeDialog
 import com.alekseevich47.notes.ui.editor.EditorFormatBar
+import com.alekseevich47.notes.ui.editor.HideSystemMagnifier
 import com.alekseevich47.notes.ui.editor.LocalSelectionViewport
 import com.alekseevich47.notes.ui.editor.VisibleViewport
 import com.alekseevich47.notes.ui.editor.autoScrollVelocity
@@ -327,6 +328,7 @@ fun EditorScreen(
             Text("Открываю…", modifier = Modifier.padding(20.dp).align(Alignment.Center), fontFamily = NotesFont)
         } else {
             PrismalTextMagnifierHost(backdrop = backdrop, modifier = Modifier.fillMaxSize()) {
+            HideSystemMagnifier(active = true)
             val flow = remember(current.document) { NoteDocuments.flow(current.document) }
             val structure = remember(flow) { flow.count { it.kind == BlockKind.TABLE } to flow.size }
             val lastText = remember(flow) { flow.indexOfLast { it.kind == BlockKind.TEXT } }
@@ -431,6 +433,7 @@ fun EditorScreen(
                         onSave = viewModel::saveAi,
                         onUpdateReminder = remindersVm::update,
                         onDeleteReminder = remindersVm::delete,
+                        onEditing = { formats.aiEditing = it },
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
@@ -551,7 +554,7 @@ fun EditorScreen(
                                 }
                             }
                         }
-                        val imeDp = with(density) { WindowInsets.ime.getBottom(density).toDp() }
+                        val imeDp = with(density) { imePx.toDp() }
                         val scrollTail = when {
                             formats.bodyFocused || formats.editingCell ->
                                 with(density) { formatBarPx.toDp() } + imeDp + 16.dp
@@ -876,6 +879,7 @@ fun EditorScreen(
             visible = imeVisible,
             dialogOpen = dialogOpen.value,
             tableMenuOpen = menuOpen,
+            aiEditing = formats.aiEditing,
         )
         val closeMenu = shouldDismissTableMenuOnImeHide(
             wasShown = imeWasShown,
@@ -982,7 +986,8 @@ internal fun shouldClearFocusAfterImeHide(
     visible: Boolean,
     dialogOpen: Boolean,
     tableMenuOpen: Boolean = false,
-): Boolean = wasShown && !visible && !dialogOpen && !tableMenuOpen
+    aiEditing: Boolean = false,
+): Boolean = wasShown && !visible && !dialogOpen && !tableMenuOpen && !aiEditing
 
 /** First back while a table menu is open closes the menu and keeps the keyboard. */
 internal fun shouldDismissTableMenuOnImeHide(
@@ -1207,7 +1212,12 @@ private fun ImportAudioButton(
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Outlined.MusicNote, contentDescription = "Добавить аудио", tint = NotesPurple)
+            Icon(
+                painter = painterResource(R.drawable.ic_add_audio),
+                contentDescription = "Добавить аудио",
+                tint = Color.Black,
+                modifier = Modifier.size(32.dp),
+            )
         }
     }
 }
