@@ -1,16 +1,21 @@
 package com.alekseevich47.notes.ui.notes
 
+import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alekseevich47.notes.ai.AssistantResult
 import com.alekseevich47.notes.ai.NoteAssistant
+import com.alekseevich47.notes.ai.SearchAiResult
+import com.alekseevich47.notes.ai.mergeSearchHits
 import com.alekseevich47.notes.data.reminders.ReminderRepository
 import com.alekseevich47.notes.data.repository.NotesRepository
+import com.alekseevich47.notes.data.secure.NotesPrefs
 import com.alekseevich47.notes.data.secure.PinHasher
 import com.alekseevich47.notes.data.secure.PinThrottle
 import com.alekseevich47.notes.data.secure.SecureSettingsStore
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.alekseevich47.notes.domain.BlockCaret
 import com.alekseevich47.notes.log.AppLog
 import com.alekseevich47.notes.domain.BlockKind
@@ -37,6 +42,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
@@ -52,29 +58,168 @@ import javax.inject.Inject
 @HiltViewModel
 class NotesViewModel @Inject constructor(
     private val repository: NotesRepository,
+    private val settings: SecureSettingsStore,
+    private val assistant: NoteAssistant,
+    @ApplicationContext context: Context,
 ) : ViewModel() {
+    private val prefs = NotesPrefs.open(context)
     private val query = MutableStateFlow("")
     private val range = MutableStateFlow<DayRange?>(null)
+    private val aiSearch = MutableStateFlow(prefs.getBoolean(NotesPrefs.AI_SEARCH, false))
+    private val aiHits = MutableStateFlow<List<NoteListItem>>(emptyList())
+    private val aiBusy = MutableStateFlow(false)
+    private val aiPrompt = MutableStateFlow<AiPrompt?>(null)
+    private val aiMessage = MutableStateFlow<String?>(null)
+    private var searchEpoch = 0
 
     val search: StateFlow<String> = query.asStateFlow()
     val dateRange: StateFlow<DayRange?> = range.asStateFlow()
+    val aiSearchOn: StateFlow<Boolean> = aiSearch.asStateFlow()
+    val aiNotes: StateFlow<List<NoteListItem>> = aiHits.asStateFlow()
+    val searchBusy: StateFlow<Boolean> = aiBusy.asStateFlow()
+    val searchPrompt: StateFlow<AiPrompt?> = aiPrompt.asStateFlow()
+    val searchMessage: StateFlow<String?> = aiMessage.asStateFlow()
 
     val notes: StateFlow<List<NoteListItem>> = combine(query.debounce(80), range) { q, dates ->
-        val zone = ZoneId.systemDefault()
-        val from = dates?.start?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
-        val to = dates?.end?.plusDays(1)?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
+        val (from, to) = bounds(dates)
         Triple(q, from, to)
     }.flatMapLatest { (q, from, to) ->
         repository.observe(q, from, to)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    init {
+        if (aiSearch.value && (settings.deepSeekKey().isNullOrBlank() || !settings.aiConsent.value)) {
+            aiSearch.value = false
+            prefs.edit().putBoolean(NotesPrefs.AI_SEARCH, false).apply()
+        }
+        viewModelScope.launch {
+            combine(query.debounce(320), range, aiSearch, notes) { q, dates, enabled, lexical ->
+                SearchTick(q, dates, enabled, lexical)
+            }.collectLatest { tick -> runAiSearch(tick) }
+        }
+    }
+
     fun setQuery(value: String) {
         query.value = value
+        searchEpoch++
+        if (value.isBlank() || !aiSearch.value) {
+            aiHits.value = emptyList()
+            aiBusy.value = false
+        } else {
+            aiBusy.value = true
+        }
     }
 
     fun setRange(value: DayRange?) {
         range.value = value
     }
+
+    fun setAiSearch(enabled: Boolean) {
+        if (!enabled) {
+            searchEpoch++
+            aiSearch.value = false
+            prefs.edit().putBoolean(NotesPrefs.AI_SEARCH, false).apply()
+            aiHits.value = emptyList()
+            aiBusy.value = false
+            return
+        }
+        if (settings.deepSeekKey().isNullOrBlank()) {
+            aiPrompt.value = AiPrompt.KEY
+            return
+        }
+        if (!settings.aiConsent.value) {
+            aiPrompt.value = AiPrompt.CONSENT
+            return
+        }
+        aiSearch.value = true
+        prefs.edit().putBoolean(NotesPrefs.AI_SEARCH, true).apply()
+    }
+
+    fun dismissSearchPrompt() {
+        aiPrompt.value = null
+    }
+
+    fun submitSearchPrompt(key: String?) {
+        if (aiPrompt.value == AiPrompt.KEY) {
+            val entered = key?.trim().orEmpty()
+            if (entered.length < 10) {
+                aiMessage.value = "Введите ключ DeepSeek"
+                return
+            }
+            settings.setDeepSeekKey(entered)
+        }
+        settings.setAiConsent(true)
+        aiPrompt.value = null
+        aiSearch.value = true
+        prefs.edit().putBoolean(NotesPrefs.AI_SEARCH, true).apply()
+    }
+
+    fun consumeSearchMessage() {
+        aiMessage.value = null
+    }
+
+    private suspend fun runAiSearch(tick: SearchTick) {
+        if (!tick.enabled || tick.query.isBlank()) {
+            aiHits.value = emptyList()
+            aiBusy.value = false
+            return
+        }
+        val key = settings.deepSeekKey()
+        if (key.isNullOrBlank() || !settings.aiConsent.value) {
+            aiHits.value = emptyList()
+            aiBusy.value = false
+            return
+        }
+        val epoch = ++searchEpoch
+        aiBusy.value = true
+        try {
+            val (from, to) = bounds(tick.dates)
+            val lexicalIds = tick.lexical.mapTo(HashSet()) { it.id }
+            val corpus = repository.searchCorpus(from, to).sortedBy { doc ->
+                if (doc.id in lexicalIds) 1 else 0
+            }
+            val items = repository.listItems(from, to)
+            when (val result = assistant.search(tick.query, corpus, key)) {
+                is SearchAiResult.Ok -> {
+                    if (epoch == searchEpoch) {
+                        aiHits.value = mergeSearchHits(tick.lexical, result.ids, items).second
+                    }
+                }
+                is SearchAiResult.Failed -> {
+                    if (epoch == searchEpoch) {
+                        aiHits.value = emptyList()
+                        aiMessage.value = result.message
+                    }
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            AppLog.e("Notes", "ai search failed", error)
+            if (epoch == searchEpoch) {
+                aiHits.value = emptyList()
+                aiMessage.value = "Не удалось выполнить поиск"
+            }
+        } finally {
+            if (epoch == searchEpoch) aiBusy.value = false
+        }
+    }
+
+    private fun bounds(dates: DayRange?): Pair<Long?, Long?> {
+        val zone = ZoneId.systemDefault()
+        val from = dates?.start?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
+        val to = dates?.end?.plusDays(1)?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
+        return from to to
+    }
+
+    private data class SearchTick(
+        val query: String,
+        val dates: DayRange?,
+        val enabled: Boolean,
+        val lexical: List<NoteListItem>,
+    )
+
+    enum class AiPrompt { KEY, CONSENT }
 
     fun delete(id: Long) {
         viewModelScope.launch { repository.delete(id) }

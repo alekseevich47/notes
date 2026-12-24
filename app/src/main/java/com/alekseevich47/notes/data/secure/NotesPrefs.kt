@@ -23,6 +23,7 @@ object NotesPrefs {
     const val INFO_SEEN_ID = "info_seen_id"
     const val TERMS_ACCEPTED_AT = "terms_accepted_at"
     const val TERMS_VERSION = "terms_version"
+    const val AI_SEARCH = "ai_search"
 
     fun open(context: Context): SharedPreferences {
         return context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)

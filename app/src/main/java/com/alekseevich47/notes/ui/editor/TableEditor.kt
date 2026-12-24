@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -84,6 +86,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -347,6 +350,25 @@ internal fun TableBlock(
                     caption = TextFieldValue(table.caption, TextRange(table.caption.length))
                 }
             }
+            var captionCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+            var captionCovered by remember { mutableStateOf(false) }
+            val captionViewport = LocalSelectionViewport.current
+            val captionHandlePx = caretHandlePx()
+            val captionIme = WindowInsets.ime.getBottom(LocalDensity.current)
+            SideEffect {
+                if (captionIme < 0) return@SideEffect
+                val coords = captionCoords
+                captionCovered = captionViewport != null && coords != null && coords.isAttached &&
+                    caretHiddenBelowViewport(
+                        coords.boundsInWindow().bottom,
+                        captionViewport.bottom,
+                        captionHandlePx,
+                    )
+            }
+            val captionColors = LocalTextSelectionColors.current
+            CompositionLocalProvider(
+                LocalTextSelectionColors provides coveredHandleColors(captionCovered, captionColors),
+            ) {
             BasicTextField(
                 value = caption,
                 readOnly = readOnly,
@@ -362,12 +384,15 @@ internal fun TableBlock(
                     color = ink,
                     textAlign = TextAlign.Center,
                 ),
-                cursorBrush = SolidColor(NotesPurple),
+                cursorBrush = SolidColor(if (captionCovered) Color.Transparent else NotesPurple),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
                     autoCorrectEnabled = true,
                 ),
-                modifier = Modifier.weight(1f).padding(top = 6.dp, bottom = 6.dp, end = 8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(top = 6.dp, bottom = 6.dp, end = 8.dp)
+                    .onGloballyPositioned { captionCoords = it },
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         if (table.caption.isEmpty()) {
@@ -384,6 +409,7 @@ internal fun TableBlock(
                     }
                 },
             )
+            }
             AnimatedVisibility(
                 visible = editing,
                 enter = fadeIn(tween(160)) + slideInHorizontally(tween(180)) { it / 2 },
@@ -869,7 +895,9 @@ private fun TableCellEditor(
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var textCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var caretCovered by remember { mutableStateOf(false) }
+    val handlePx = caretHandlePx()
     val selectionViewport = LocalSelectionViewport.current
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     var menuOverflow by remember { mutableStateOf(false) }
     var linkDraft by remember { mutableStateOf<TextRange?>(null) }
     val scope = rememberCoroutineScope()
@@ -973,13 +1001,17 @@ private fun TableCellEditor(
             caretCovered = false
             return
         }
-        val caret = rectInWindow(field.selection.end)
-        caretCovered = caret != null && caret.bottom > viewport.bottom + 1f
+        caretCovered = selectionChromeCovered(
+            start = rectInWindow(field.selection.min),
+            end = rectInWindow(field.selection.max),
+            viewportBottom = viewport.bottom,
+            handlePx = handlePx,
+        )
     }
     val registerPaste = rememberUpdatedState(onRegisterPaste)
     SideEffect {
         registerPaste.value { pasteIntoCell() }
-        refreshCaretCover()
+        if (imeBottom >= 0) refreshCaretCover()
     }
     DisposableEffect(row, col) {
         onDispose { registerPaste.value(null) }
@@ -1126,7 +1158,7 @@ private fun TableCellEditor(
         val monoPlate = MaterialTheme.colorScheme.surfaceVariant
         val selectionColors = LocalTextSelectionColors.current
         CompositionLocalProvider(
-            LocalTextSelectionColors provides selectionColors,
+            LocalTextSelectionColors provides coveredHandleColors(caretCovered, selectionColors),
         ) {
         HideSystemTextToolbar(toolbar) {
             HideSystemMagnifier(

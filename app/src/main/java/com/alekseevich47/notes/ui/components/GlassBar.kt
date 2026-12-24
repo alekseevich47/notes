@@ -13,8 +13,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -29,6 +33,13 @@ import com.styropyr0.prismal.components.PrismalGlassBottomTabs
 import kotlinx.coroutines.flow.StateFlow
 
 enum class ShellTab { NOTES, SETTINGS }
+
+/** Rest positions of the bottom slider. Index 1 is the microphone and is tap-only. */
+internal fun bottomTabTarget(index: Int): ShellTab? = when (index) {
+    0 -> ShellTab.NOTES
+    2 -> ShellTab.SETTINGS
+    else -> null
+}
 
 @Composable
 fun GlassBottomBar(
@@ -62,6 +73,9 @@ fun GlassBottomBar(
     val backdrop = LocalAppBackdrop.current
     val selected = if (tab == ShellTab.SETTINGS) 2 else 0
     val selectedState = rememberUpdatedState(selected)
+    // Prismal parks the droplet on the mic slot. Remounting the bar restores
+    // the only two rest positions: Notes and Settings.
+    var sliderEpoch by remember { mutableIntStateOf(0) }
     val selectedTabIndex = remember { { selectedState.value } }
     Box(
         modifier = modifier
@@ -71,29 +85,32 @@ fun GlassBottomBar(
             .padding(horizontal = 18.dp),
     ) {
         if (backdrop != null) {
-            PrismalGlassBottomTabs(
-                selectedTabIndex = selectedTabIndex,
-                onTabSelected = { index ->
-                    when (index) {
-                        0 -> onTab(ShellTab.NOTES)
-                        2 -> onTab(ShellTab.SETTINGS)
+            key(sliderEpoch) {
+                PrismalGlassBottomTabs(
+                    selectedTabIndex = selectedTabIndex,
+                    onTabSelected = { index ->
+                        when (bottomTabTarget(index)) {
+                            ShellTab.NOTES -> onTab(ShellTab.NOTES)
+                            ShellTab.SETTINGS -> onTab(ShellTab.SETTINGS)
+                            null -> sliderEpoch++
+                        }
+                    },
+                    backdrop = backdrop,
+                    tabsCount = 3,
+                    tintDropletContent = false,
+                    dropletContentTint = NotesPurple,
+                    adaptiveLuminance = true,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth(),
+                ) {
+                    TabItem(0, Icons.Outlined.StickyNote2, "Заметки") { onTab(ShellTab.NOTES) }
+                    PrismalGlassBottomTab(onClick = onMic) {
+                        Box(Modifier.size(22.dp))
+                        Text("", fontFamily = NotesFont)
                     }
-                },
-                backdrop = backdrop,
-                tabsCount = 3,
-                tintDropletContent = false,
-                dropletContentTint = NotesPurple,
-                adaptiveLuminance = true,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth(),
-            ) {
-                TabItem(0, Icons.Outlined.StickyNote2, "Заметки") { onTab(ShellTab.NOTES) }
-                PrismalGlassBottomTab(onClick = onMic) {
-                    Box(Modifier.size(22.dp))
-                    Text("", fontFamily = NotesFont)
+                    TabItem(2, Icons.Outlined.Settings, "Настройки") { onTab(ShellTab.SETTINGS) }
                 }
-                TabItem(2, Icons.Outlined.Settings, "Настройки") { onTab(ShellTab.SETTINGS) }
             }
         }
         MicButton(

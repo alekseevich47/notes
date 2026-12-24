@@ -8,7 +8,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +39,7 @@ import androidx.compose.material3.Text
 import com.alekseevich47.notes.ui.components.AppGlassAction
 import com.alekseevich47.notes.ui.components.AppGlassIconButton
 import com.alekseevich47.notes.ui.components.AppGlassToggle
+import com.alekseevich47.notes.ui.components.smartClickable
 import com.alekseevich47.notes.ui.components.LocalAppBackdrop
 import com.alekseevich47.notes.ui.components.liquidGlass
 import com.alekseevich47.notes.ui.editor.HideSystemMagnifier
@@ -319,7 +319,7 @@ fun BugReportDialog(
                                 .alpha(if (room && !sending) 1f else 0.4f)
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable(
+                                .smartClickable(
                                     enabled = room && !sending,
                                     role = Role.Button,
                                 ) {
@@ -521,7 +521,7 @@ private fun ShotThumb(image: ImageBitmap?, onRemove: () -> Unit) {
                 .padding(2.dp)
                 .clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.55f))
-                .clickable(onClick = onRemove, role = Role.Button)
+                .smartClickable(onClick = onRemove, role = Role.Button)
                 .padding(2.dp)
                 .size(14.dp),
         )

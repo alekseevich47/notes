@@ -45,6 +45,25 @@ class NotesRepository @Inject constructor(
             .flowOn(Dispatchers.Default)
     }
 
+    /** Visible title and search blob only. Hidden spans are already absent from the blob. */
+    suspend fun searchCorpus(fromMs: Long?, toMs: Long?): List<com.alekseevich47.notes.ai.SearchDoc> {
+        return withContext(Dispatchers.Default) {
+            dao.list(fromMs, toMs).map { row ->
+                com.alekseevich47.notes.ai.SearchDoc(
+                    id = row.id,
+                    title = row.title,
+                    text = row.searchBlob,
+                )
+            }
+        }
+    }
+
+    suspend fun listItems(fromMs: Long?, toMs: Long?): List<NoteListItem> {
+        return withContext(Dispatchers.Default) {
+            dao.list(fromMs, toMs).map { it.toListItem() }
+        }
+    }
+
     suspend fun get(id: Long): LoadedNote? {
         val row = dao.get(id) ?: return null
         val decoded = NoteDocuments.read(row.body)

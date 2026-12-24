@@ -19,6 +19,16 @@ interface NoteDao {
     )
     fun observe(fromMs: Long?, toMs: Long?, needle: String): Flow<List<NoteEntity>>
 
+    @Query(
+        """
+        SELECT * FROM notes
+        WHERE (:fromMs IS NULL OR createdAt >= :fromMs)
+          AND (:toMs IS NULL OR createdAt < :toMs)
+        ORDER BY createdAt DESC, id DESC
+        """,
+    )
+    suspend fun list(fromMs: Long?, toMs: Long?): List<NoteEntity>
+
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun get(id: Long): NoteEntity?
 

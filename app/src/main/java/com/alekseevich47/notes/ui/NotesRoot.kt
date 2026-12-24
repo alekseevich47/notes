@@ -65,6 +65,7 @@ import com.alekseevich47.notes.ui.legal.TermsDialog
 import com.alekseevich47.notes.ui.legal.TermsOfUse
 import com.alekseevich47.notes.ui.legal.TermsUpdateDialog
 import com.alekseevich47.notes.ui.reminders.RemindersViewModel
+import com.alekseevich47.notes.ui.notes.AiConsentDialog
 import com.alekseevich47.notes.ui.notes.EditorScreen
 import com.alekseevich47.notes.ui.notes.EditorViewModel
 import com.alekseevich47.notes.ui.notes.NotesListScreen
@@ -214,6 +215,7 @@ fun NotesRoot(
                             playingNoteId = playback.noteId,
                             onOpen = shell::openEditor,
                             onCreate = shell::createManual,
+                            onToast = shell::toast,
                             bottomInset = listInset,
                             modifier = Modifier.statusBarsPadding(),
                         )
@@ -370,19 +372,34 @@ private fun NotesListPage(
     playingNoteId: Long?,
     onOpen: (Long) -> Unit,
     onCreate: () -> Unit,
+    onToast: (String) -> Unit,
     bottomInset: Dp,
     modifier: Modifier = Modifier,
 ) {
     val notes by notesVm.notes.collectAsStateWithLifecycle()
+    val aiNotes by notesVm.aiNotes.collectAsStateWithLifecycle()
     val query by notesVm.search.collectAsStateWithLifecycle()
     val range by notesVm.dateRange.collectAsStateWithLifecycle()
+    val aiSearch by notesVm.aiSearchOn.collectAsStateWithLifecycle()
+    val searchBusy by notesVm.searchBusy.collectAsStateWithLifecycle()
+    val searchPrompt by notesVm.searchPrompt.collectAsStateWithLifecycle()
+    val searchMessage by notesVm.searchMessage.collectAsStateWithLifecycle()
     var showCalendar by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    LaunchedEffect(searchMessage) {
+        val message = searchMessage ?: return@LaunchedEffect
+        onToast(message)
+        notesVm.consumeSearchMessage()
+    }
     NotesListScreen(
         notes = notes,
+        aiNotes = aiNotes,
         query = query,
         range = range,
+        aiSearch = aiSearch,
+        searchBusy = searchBusy,
         onQuery = notesVm::setQuery,
+        onAiSearch = notesVm::setAiSearch,
         onCalendar = { showCalendar = true },
         onClearRange = { notesVm.setRange(null) },
         onOpen = onOpen,
@@ -420,6 +437,15 @@ private fun NotesListPage(
                 showCalendar = false
                 onOpen(id)
             },
+        )
+    }
+    val prompt = searchPrompt
+    if (prompt != null) {
+        AiConsentDialog(
+            needKey = prompt == NotesViewModel.AiPrompt.KEY,
+            body = "Поиск AI отправит ваш запрос и видимый текст заметок в DeepSeek (api.deepseek.com). Скрытый текст не отправляется. Серверы сервиса могут находиться за пределами России, в том числе в КНР. Ключ хранится только на устройстве.",
+            onSubmit = notesVm::submitSearchPrompt,
+            onDismiss = notesVm::dismissSearchPrompt,
         )
     }
 }

@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,6 +63,7 @@ import com.alekseevich47.notes.stt.RecognitionTuning
 import com.alekseevich47.notes.stt.sanitized
 import com.alekseevich47.notes.log.AppLog
 import com.alekseevich47.notes.ui.components.AppGlassAction
+import com.alekseevich47.notes.ui.components.smartClickable
 import com.alekseevich47.notes.ui.components.AppGlassProgress
 import com.alekseevich47.notes.ui.components.AppGlassSegmented
 import com.alekseevich47.notes.ui.components.AppGlassSelector
@@ -157,7 +157,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .clickable { showAppearance = true }
+                .smartClickable { showAppearance = true }
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -191,7 +191,7 @@ fun SettingsScreen(
                     .weight(1f)
                     .then(
                         if (warmupAvailable) {
-                            Modifier.clickable(onClick = viewModel::openWarmupPowerSettings)
+                            Modifier.smartClickable(onClick = viewModel::openWarmupPowerSettings)
                         } else {
                             Modifier
                         },
@@ -209,7 +209,7 @@ fun SettingsScreen(
             if (warmupAvailable) SettingsCopy.WARMUP_SUBTITLE else SettingsCopy.WARMUP_UNAVAILABLE,
             modifier = Modifier.then(
                 if (warmupAvailable) {
-                    Modifier.clickable(onClick = viewModel::openWarmupPowerSettings)
+                    Modifier.smartClickable(onClick = viewModel::openWarmupPowerSettings)
                 } else {
                     Modifier
                 },
@@ -530,7 +530,7 @@ private fun StackChip(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(if (selected) NotesPurple else MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick)
+            .smartClickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -565,7 +565,7 @@ private fun DeveloperSection(
     onChange: (RecognitionTuning.Values) -> Unit,
 ) {
     if (!unlocked) {
-        Column(Modifier.fillMaxWidth().clickable(onClick = onUnlock)) {
+        Column(Modifier.fillMaxWidth().smartClickable(onClick = onUnlock)) {
             SectionLabel("Для разработчика")
             Text(
                 "Для открытия этого раздела необходимо нажать на этот блок и ввести сервисный PIN",
@@ -734,7 +734,7 @@ private fun HintText(text: String, hint: String, modifier: Modifier = Modifier) 
     androidx.compose.foundation.layout.Box(modifier) {
         Text(
             text,
-            modifier = Modifier.clickable { open = true },
+            modifier = Modifier.smartClickable { open = true },
             fontFamily = NotesFont,
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -787,7 +787,7 @@ private fun ThemeChip(
             .then(if (enabled) Modifier else Modifier.alpha(0.4f))
             .clip(RoundedCornerShape(16.dp))
             .background(if (selected) NotesPurple else MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick)
+            .smartClickable(onClick = onClick)
             .then(if (enabled) Modifier else Modifier.semantics { disabled() })
             .padding(horizontal = 12.dp, vertical = 8.dp),
         color = if (selected) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
@@ -890,7 +890,7 @@ private fun ContactLink(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .smartClickable(onClick = onClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

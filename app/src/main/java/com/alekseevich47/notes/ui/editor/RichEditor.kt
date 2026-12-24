@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -199,7 +201,10 @@ internal fun RichNoteEditor(
     val view = LocalView.current
     var textCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var caretCovered by remember { mutableStateOf(false) }
+    val handlePx = caretHandlePx()
     val selectionViewport = LocalSelectionViewport.current
+    // Viewport bottom is plain state, so IME animation must recompose this field.
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     var menuOverflow by remember { mutableStateOf(false) }
     var pasteAnchor by remember { mutableStateOf<Rect?>(null) }
     val pasteGuard = remember { intArrayOf(0) }
@@ -452,8 +457,12 @@ internal fun RichNoteEditor(
             caretCovered = false
             return
         }
-        val caret = rectInWindow(field.selection.end)
-        caretCovered = caret != null && caret.bottom > viewport.bottom + 1f
+        caretCovered = selectionChromeCovered(
+            start = rectInWindow(field.selection.min),
+            end = rectInWindow(field.selection.max),
+            viewportBottom = viewport.bottom,
+            handlePx = handlePx,
+        )
     }
 
     fun extendActiveEdge(dy: Float) {
@@ -481,7 +490,7 @@ internal fun RichNoteEditor(
         }
     }
     SideEffect {
-        refreshCaretCover()
+        if (imeBottom >= 0) refreshCaretCover()
         surface.register(
             blockIndex,
             BlockSurfaceHandlers(
@@ -632,7 +641,7 @@ internal fun RichNoteEditor(
         Box(Modifier.fillMaxWidth()) {
             val selectionColors = LocalTextSelectionColors.current
             CompositionLocalProvider(
-                LocalTextSelectionColors provides selectionColors,
+                LocalTextSelectionColors provides coveredHandleColors(caretCovered, selectionColors),
             ) {
             HideSystemTextToolbar(toolbar) {
                 HideSystemMagnifier(

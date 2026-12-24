@@ -1,7 +1,6 @@
 package com.alekseevich47.notes.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -244,8 +243,8 @@ fun DateRangeModal(
                             Column(
                                 Modifier
                                     .weight(1f)
-                                    .clickable(enabled = item.noteId != null) {
-                                        val note = item.noteId ?: return@clickable
+                                    .smartClickable(enabled = item.noteId != null) {
+                                        val note = item.noteId ?: return@smartClickable
                                         onOpenNote(note)
                                     }
                                     .padding(vertical = 6.dp),
@@ -387,9 +386,9 @@ private fun Stepper(label: String, value: Int, range: IntRange, onChange: (Int) 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, fontFamily = NotesFont, style = MaterialTheme.typography.labelMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("−", modifier = Modifier.clickable { onChange((value - 1).coerceIn(range)) }.padding(8.dp), fontFamily = NotesFont)
+            Text("−", modifier = Modifier.smartClickable { onChange((value - 1).coerceIn(range)) }.padding(8.dp), fontFamily = NotesFont)
             Text(value.toString().padStart(2, '0'), fontFamily = NotesFont, fontWeight = FontWeight.SemiBold)
-            Text("+", modifier = Modifier.clickable { onChange((value + 1).coerceIn(range)) }.padding(8.dp), fontFamily = NotesFont)
+            Text("+", modifier = Modifier.smartClickable { onChange((value + 1).coerceIn(range)) }.padding(8.dp), fontFamily = NotesFont)
         }
     }
 }
@@ -417,7 +416,7 @@ private fun DayCell(
                     else -> Color.Transparent
                 },
             )
-            .clickable(enabled = day != null, onClick = onClick),
+            .smartClickable(enabled = day != null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (day != null) {

@@ -82,7 +82,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -127,6 +129,9 @@ import com.alekseevich47.notes.ui.editor.EditorFormatBar
 import com.alekseevich47.notes.ui.editor.HideSystemMagnifier
 import com.alekseevich47.notes.ui.editor.LocalSelectionViewport
 import com.alekseevich47.notes.ui.editor.VisibleViewport
+import com.alekseevich47.notes.ui.editor.caretHandlePx
+import com.alekseevich47.notes.ui.editor.caretHiddenBelowViewport
+import com.alekseevich47.notes.ui.editor.coveredHandleColors
 import com.alekseevich47.notes.ui.editor.autoScrollVelocity
 import com.alekseevich47.notes.ui.editor.ListAutoFormat
 import com.alekseevich47.notes.ui.editor.NoteEditorController
@@ -185,6 +190,9 @@ fun EditorScreen(
     var draftPin by remember { mutableStateOf<String?>(null) }
     val formats = remember { NoteEditorController() }
     var titleFocused by remember { mutableStateOf(false) }
+    var titleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var titleCovered by remember { mutableStateOf(false) }
+    val titleHandlePx = caretHandlePx()
     var headerPx by remember { mutableIntStateOf(0) }
     var formatBarPx by remember { mutableIntStateOf(0) }
     var playerPx by remember { mutableIntStateOf(0) }
@@ -264,7 +272,7 @@ fun EditorScreen(
     val headerDp = with(density) { headerPx.toDp() }.coerceAtLeast(60.dp)
     val imePx = WindowInsets.ime.getBottom(density)
     val overlayPx = when {
-        formats.bodyFocused || formats.editingCell -> formatBarPx + imePx
+        formats.bodyFocused || formats.editingCell || formats.aiEditing -> formatBarPx + imePx
         titleFocused -> imePx
         current?.audioPath != null -> playerPx
         else -> 0
@@ -363,6 +371,7 @@ fun EditorScreen(
                     runCatching { requesters[index].requestFocus() }
                 }
             }
+            CompositionLocalProvider(LocalSelectionViewport provides selectionViewport) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -390,6 +399,20 @@ fun EditorScreen(
                     maxLines = 1,
                 )
             }
+            val titleSelection = LocalTextSelectionColors.current
+            SideEffect {
+                val coords = titleCoords
+                val viewport = selectionViewport
+                titleCovered = coords != null && coords.isAttached &&
+                    caretHiddenBelowViewport(
+                        coords.boundsInWindow().bottom,
+                        viewport.bottom,
+                        titleHandlePx,
+                    )
+            }
+            CompositionLocalProvider(
+                LocalTextSelectionColors provides coveredHandleColors(titleCovered, titleSelection),
+            ) {
             BasicTextField(
                 value = current.title,
                 onValueChange = { raw ->
@@ -411,11 +434,14 @@ fun EditorScreen(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
+                cursorBrush = SolidColor(if (titleCovered) Color.Transparent else NotesPurple),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp)
+                    .onGloballyPositioned { titleCoords = it }
                     .onFocusChanged { titleFocused = it.isFocused },
             )
+            }
             Spacer(Modifier.height(8.dp))
             BoxWithConstraints(
                 Modifier
@@ -488,7 +514,6 @@ fun EditorScreen(
                     }
                 } }
                 val updateTable = remember(viewModel) { viewModel::updateTable }
-                CompositionLocalProvider(LocalSelectionViewport provides selectionViewport) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -565,7 +590,6 @@ fun EditorScreen(
                     }
                 }
                 }
-                }
             }
             AnimatedVisibility(
                 visible = current.audioPath != null &&
@@ -632,6 +656,7 @@ fun EditorScreen(
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
+            }
             }
             }
         }
